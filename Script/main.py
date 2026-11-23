@@ -87,6 +87,7 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
             # SDL 렌더러가 살아 있을 때 원본 이미지의 텍스처부터 해제한다.
             view.images.clear()
             view.character_animations.images.clear()
+            view.assassin_marks.images.clear()
             view.grayscale_portraits.clear()
             view.card_faces.clear()
             view.card_back = None

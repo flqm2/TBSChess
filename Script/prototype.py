@@ -31,6 +31,7 @@ class Hit:
     damage: int
     stun_applied: bool = False
     passive_triggered: bool = False
+    mark_executed: bool = False
 
 
 @dataclass(frozen=True)
@@ -385,7 +386,8 @@ class Prototype:
                     x, y = target.position
                     self._shift_piece(target, (x - forward, y))
             hits.append(Hit(target.identifier, target.position, result.damage,
-                            stun_applied=stun_applied, passive_triggered=result.passive_triggered))
+                            stun_applied=stun_applied, passive_triggered=result.passive_triggered,
+                            mark_executed=result.mark_executed))
         if skill.effect is Effect.RETREAT:
             x, y = caster.position
             self._shift_piece(caster, (x - forward, y))

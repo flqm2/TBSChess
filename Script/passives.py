@@ -24,6 +24,7 @@ class DamageResult:
     blocked: bool = False
     revived: bool = False
     passive_triggered: bool = False
+    mark_executed: bool = False
 
 
 def aura_cells(board: Board, warrior: Piece) -> tuple[Cell, ...]:
@@ -83,9 +84,9 @@ def apply_damage(board: Board, caster: Piece, target: Piece, base_damage: int,
             target.passive_used = True
             target.current_hp = max(1, target.max_hp // 5)
             return DamageResult(lost, f"{name} · 부활, 체력 {target.current_hp} 회복",
-                                revived=True, passive_triggered=True)
+                                revived=True, passive_triggered=True, mark_executed=executed)
         if executed:
-            return DamageResult(lost, f"{name} · 표식 3개로 처치")
+            return DamageResult(lost, f"{name} · 표식 3개로 처치", mark_executed=True)
     elif not target.passive_used:
         if target.character_id == "slayer" and target.current_hp * 2 < target.max_hp:
             target.passive_used = True

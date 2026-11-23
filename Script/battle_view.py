@@ -10,6 +10,7 @@ from time import monotonic
 from pico2d import pico2d
 
 from arena_view import ArenaView
+from assassin_marks import AssassinMarks
 from attack_effects import AttackEffects
 from character_animation import ATTACK_SPEED, CLIPS, CharacterAnimations, attack_duration, attack_impact_time
 from death_presentation import DeathPresentation
@@ -101,6 +102,7 @@ class BattleView:
         self.grayscale_portraits = {}
         self.character_animations = CharacterAnimations(self.resource_dir, self.sprite_layouts)
         self.attack_effects = AttackEffects(self.resource_dir / "Effects")
+        self.assassin_marks = AssassinMarks(self.resource_dir / "Effects" / "AssassinMark")
         self.death_presentation = DeathPresentation()
         self._scene_image = None
         self.arena = ArenaView(self.resource_dir / "Arena")
@@ -566,12 +568,16 @@ class BattleView:
             self.centered_label((left + right) // 2, bottom + 11, name, 16, self.team_color(piece.team))
             if battle is not None and piece is current:
                 self.centered_label(left + 12, top - 13 + int(3 * sin(now * tau / 0.8)), "▼", 18, self.accent)
-            if battle is not None and piece.marks:
-                self.rectangle((right - 37, bottom + 23, right - 3, bottom + 45), (66, 38, 88))
-                self.centered_label(right - 20, bottom + 34, f"◆ {sum(piece.marks.values())}", 14, (238, 192, 255))
             if battle is not None and piece.stunned:
                 self.rectangle((left + 4, top - 26, left + 44, top - 6), (48, 39, 29))
                 self.label(left + 9, top - 16, "기절", 16, self.accent)
+        if battle is not None:
+            executed_ids = {hit.piece_id for hit in cast.hits if hit.mark_executed} if cast else set()
+            for piece in board.pieces:
+                _, bottom, right, _ = self.cell_bounds(piece.position)
+                offset_x, offset_y = self.piece_offset(piece, now)
+                self.assassin_marks.draw(piece, right - 36 + offset_x, bottom + 56 + offset_y,
+                                         executed=piece.identifier in executed_ids)
         if battle is not None and pending is None:
             for cell, percent in battle.mage_preview:
                 left, _, right, top = self.cell_bounds(cell)
