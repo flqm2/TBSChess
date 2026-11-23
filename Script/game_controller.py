@@ -1,4 +1,4 @@
-"""캐릭터 선택 → 수동 배치 → 기존 이동 검증의 화면 상태 전환."""
+"""시작 메뉴 → 난이도·기물 확인 → 편성·배치·전투의 화면 상태 전환."""
 
 from enum import Enum
 
@@ -10,6 +10,9 @@ from roster import RosterSelection
 
 
 class Stage(Enum):
+    MENU = "시작 메뉴"
+    DIFFICULTY = "난이도 선택"
+    GUIDE = "기물 확인"
     SELECTION = "캐릭터 선택"
     DEPLOYMENT = "기물 배치"
     MOVEMENT = "이동 검증"
@@ -17,13 +20,36 @@ class Stage(Enum):
 
 class GameController:
     def __init__(self, *, red_ai: bool = True):
-        self.stage = Stage.SELECTION
+        self.stage = Stage.MENU
         self.ai = AIController(NormalPolicy()) if red_ai else None
         self.roster = RosterSelection()
         self.deployment: Deployment | None = None
         self.battle: Prototype | None = None
+        self.message = "난이도를 선택하거나 기물의 능력을 확인하세요."
+        self.failed = False
+
+    def open_difficulty(self) -> None:
+        if self.stage is Stage.MENU:
+            self.stage = Stage.DIFFICULTY
+            self.message = "보통 난이도를 선택하면 캐릭터 편성을 시작합니다."
+
+    def choose_difficulty(self, difficulty: str) -> bool:
+        if self.stage is not Stage.DIFFICULTY or difficulty != "normal":
+            return False
+        self.stage = Stage.SELECTION
         self.message = "캐릭터 6종 중 함께할 4기를 선택하세요."
         self.failed = False
+        return True
+
+    def open_guide(self) -> None:
+        if self.stage is Stage.MENU:
+            self.stage = Stage.GUIDE
+
+    def back_to_menu(self) -> None:
+        if self.stage in (Stage.DIFFICULTY, Stage.GUIDE, Stage.SELECTION):
+            self.stage = Stage.MENU
+            self.message = "난이도를 선택하거나 기물의 능력을 확인하세요."
+            self.failed = False
 
     def select_character(self, identifier: str) -> None:
         if self.stage is not Stage.SELECTION:
@@ -60,6 +86,8 @@ class GameController:
         if self.stage is not Stage.MOVEMENT or not self.battle.is_over:
             return False
         self.__init__(red_ai=self.ai is not None)
+        self.stage = Stage.SELECTION
+        self.message = "캐릭터 6종 중 함께할 4기를 선택하세요."
         return True
 
     def back_to_selection(self) -> None:

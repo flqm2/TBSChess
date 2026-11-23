@@ -6,6 +6,7 @@ from battle_view import BattleView
 from battle_help import BattleHelp
 from cards import Suit
 from character_data import CHARACTERS
+from character_guide import CharacterGuideView
 from game_controller import GameController, Stage
 from piece import Team
 from prototype import ActionMode, Prototype
@@ -15,14 +16,31 @@ class GameView(BattleView):
     roster_confirm_button = (1360, 338, 1684, 399)
     deployment_confirm_button = (1360, 187, 1726, 249)
     back_button = (1360, 110, 1726, 172)
+    menu_back_button = (1690, 993, 1836, 1050)
+    difficulty_back_button = (760, 190, 1160, 250)
 
     def __init__(self, controller: GameController):
         super().__init__()
         self.controller = controller
         self.help_overlay: BattleHelp | None = None
+        self.character_guide: CharacterGuideView | None = None
         self._selection_pieces = tuple(character.create_piece(Team.BLUE, i, (0, 0))
                                        for i, character in enumerate(CHARACTERS, 1))
         self._selection_started: dict[str, float] = {}
+
+    @staticmethod
+    def menu_button_bounds(index):
+        left = 230 + index * 500
+        return left, 350, left + 460, 650
+
+    def go_back(self) -> bool:
+        if self.controller.stage in (Stage.DIFFICULTY, Stage.GUIDE, Stage.SELECTION):
+            self.controller.back_to_menu()
+            return True
+        if self.controller.stage is Stage.DEPLOYMENT:
+            self.controller.back_to_selection()
+            return True
+        return False
 
     @staticmethod
     def character_bounds(index):
@@ -48,6 +66,9 @@ class GameView(BattleView):
     def update(self) -> None:
         if self.help_overlay is not None:
             return
+        if self.controller.stage is Stage.GUIDE:
+            self.guide.update()
+            return
         if self.controller.stage is Stage.MOVEMENT:
             battle = self.controller.battle
             self.update_combat(battle)
@@ -60,6 +81,24 @@ class GameView(BattleView):
 
     def click(self, x, screen_y) -> None:
         controller = self.controller
+        if controller.stage is Stage.MENU:
+            if self.hit(self.menu_button_bounds(0), x, screen_y):
+                controller.open_difficulty()
+            elif self.hit(self.menu_button_bounds(1), x, screen_y):
+                controller.open_guide()
+            return
+        if controller.stage is Stage.DIFFICULTY:
+            if self.hit(self.menu_button_bounds(1), x, screen_y):
+                controller.choose_difficulty("normal")
+            elif self.hit(self.difficulty_back_button, x, screen_y):
+                controller.back_to_menu()
+            return
+        if controller.stage is Stage.GUIDE:
+            if self.hit(CharacterGuideView.back_button, x, screen_y):
+                controller.back_to_menu()
+            else:
+                self.guide.click(x, screen_y)
+            return
         if controller.stage is Stage.MOVEMENT:
             battle = controller.battle
             if self.combat_animating(battle) or self.initiative_revealing(battle):
@@ -118,6 +157,9 @@ class GameView(BattleView):
                 battle.try_move(cell)
             return
         if controller.stage is Stage.SELECTION:
+            if self.hit(self.menu_back_button, x, screen_y):
+                controller.back_to_menu()
+                return
             if self.hit(self.roster_confirm_button, x, screen_y):
                 controller.confirm()
                 return
@@ -145,6 +187,12 @@ class GameView(BattleView):
             controller.place(cell)
 
     def draw(self) -> None:
+        if self.controller.stage in (Stage.MENU, Stage.DIFFICULTY):
+            self.draw_menu()
+            return
+        if self.controller.stage is Stage.GUIDE:
+            self.guide.draw()
+            return
         if self.controller.stage is Stage.MOVEMENT:
             self.game = self.controller.battle
             difficulty = self.controller.ai.policy.label if self.ai_turn else None
@@ -161,10 +209,47 @@ class GameView(BattleView):
         self.label(1360, 1020, "선택 → 배치 → 전투", 22, self.accent)
         if self.controller.stage is Stage.SELECTION:
             self.draw_selection()
+            self.draw_action_button(self.menu_back_button, "메뉴로", self.muted, 20)
         else:
             self.draw_deployment()
         self.label(94, 134, self.controller.message, 20,
                    self.red if self.controller.failed else self.text)
+
+    @property
+    def guide(self) -> CharacterGuideView:
+        if self.character_guide is None:
+            self.character_guide = CharacterGuideView()
+        return self.character_guide
+
+    def draw_menu(self) -> None:
+        self.draw_arena()
+        self.rectangle((0, 0, self.width - 1, self.height - 1), self.background, alpha=180)
+        self.centered_label(960, 885, "TBS CHESS", 46, self.accent)
+        difficulty = self.controller.stage is Stage.DIFFICULTY
+        self.centered_label(960, 810, "난이도 선택" if difficulty else "전략 RPG 체스", 32)
+        if difficulty:
+            entries = (("쉬움", "준비 중", False), ("보통", "노멀 AI와 대결합니다", True),
+                       ("어려움", "준비 중", False))
+        else:
+            entries = (("난이도 선택", "난이도를 고르고 전투를 시작하세요", True),
+                       ("기물 확인", "스킬과 영웅화를 직접 확인하세요", True),
+                       ("튜토리얼", "준비 중", False))
+        for index, (title, description, enabled) in enumerate(entries):
+            bounds = self.menu_button_bounds(index)
+            left, bottom, right, top = bounds
+            center = (left + right) // 2
+            color = (self.accent if difficulty else self.blue) if enabled else self.muted
+            self.rectangle(bounds, (28, 42, 56) if enabled else (27, 32, 40))
+            self.rectangle(bounds, color if enabled else (65, 75, 88), False)
+            self.centered_label(center, top - 57, f"0{index + 1}", 22, color)
+            self.centered_label(center, bottom + 158, title, 32, self.text if enabled else self.muted)
+            self.centered_label(center, bottom + 99, description, 18, self.muted)
+            if enabled:
+                self.centered_label(center, bottom + 44, "선택하기" if difficulty else "확인하기", 20, color)
+        self.centered_label(960, 295, self.controller.message, 20, self.muted)
+        if difficulty:
+            self.draw_action_button(self.difficulty_back_button, "메뉴로 돌아가기", self.muted, 22)
+        self.label(94, 52, "Esc  메뉴로 돌아가기" if difficulty else "Esc  종료", 16, self.muted)
 
     def button(self, bounds, title, enabled=True):
         self.rectangle(bounds, (46, 64, 77) if enabled else (31, 39, 49))
@@ -211,7 +296,7 @@ class GameView(BattleView):
         self.button(self.roster_confirm_button, "배치하기  /  Enter", self.controller.roster.ready)
         self.label(1360, 299, "캐릭터 중복 선택 불가", 16, self.muted)
         self.label(1360, 268, "같은 직업의 다른 캐릭터 허용", 16, self.muted)
-        self.label(94, 52, "클릭  선택·해제     Enter  배치 화면으로     Esc  종료", 16, self.muted)
+        self.label(94, 52, "클릭  선택·해제     Enter  배치 화면으로     Esc  메뉴로", 16, self.muted)
 
     def draw_deployment(self):
         deployment = self.controller.deployment
@@ -238,4 +323,4 @@ class GameView(BattleView):
         self.draw_action_button(self.back_button, "캐릭터 선택으로", self.muted, 20)
         self.label(896, 225, "상대 고정 편성", 18, self.red)
         self.label(896, 187, "슬레이어 · 워리어 · 아처 · 암살자", 18, self.muted)
-        self.label(94, 52, "클릭  기물 선택·배치     Enter  4기 배치 후 전투 시작     Esc  종료", 16, self.muted)
+        self.label(94, 52, "클릭  기물 선택·배치     Enter  4기 배치 후 전투 시작     Esc  캐릭터 선택으로", 16, self.muted)

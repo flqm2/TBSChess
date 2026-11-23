@@ -47,8 +47,8 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
         return True
     if event.type == pico2d.SDL_KEYDOWN:
         if event.key == pico2d.SDLK_ESCAPE:
-            return False
-        if event.key == pico2d.SDLK_RETURN and game.stage is not Stage.MOVEMENT:
+            return view.go_back()
+        if event.key == pico2d.SDLK_RETURN and game.stage in (Stage.SELECTION, Stage.DEPLOYMENT):
             game.confirm()
     elif event.type == pico2d.SDL_MOUSEMOTION:
         view.point_at(event.x, event.y)
@@ -82,6 +82,8 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
                 pico2d.delay(0.01)
     finally:
         if view is not None:
+            if isinstance(view, GameView):
+                view.character_guide = None
             # SDL 렌더러가 살아 있을 때 원본 이미지의 텍스처부터 해제한다.
             view.images.clear()
             view.character_animations.images.clear()
