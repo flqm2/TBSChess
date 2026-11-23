@@ -11,6 +11,8 @@ from portraits import damage_tint
 
 # 원본 픽셀의 2배 해상도로 텍스처를 올려 큰 시트도 작은 렌더러에서 재생한다.
 BASE_FRAME_SIZE = 96
+# 공격 모션·타격·이펙트·피격을 기존보다 75% 느리게 재생한다.
+ATTACK_SPEED = 0.25
 
 
 @dataclass(frozen=True)
@@ -104,8 +106,13 @@ class Reaction:
     frames: range | tuple[int, ...]
 
     @property
+    def fps(self) -> float:
+        speed = ATTACK_SPEED if self.name in ("hit", "stun", "passive") else 1.0
+        return self.clip.fps * speed
+
+    @property
     def ended(self) -> float:
-        return self.started + len(self.frames) / self.clip.fps
+        return self.started + len(self.frames) / self.fps
 
 
 def load_sheet(path, clip: Clip):
@@ -149,9 +156,9 @@ def attack_clip(character_id: str, slot: int) -> str:
 def attack_duration(character_id: str, slot: int) -> float:
     clip = CLIPS.get(character_id, {}).get(attack_clip(character_id, slot))
     if clip is None:
-        return 0.48 if slot == 2 else 0.32
+        return (0.48 if slot == 2 else 0.32) / ATTACK_SPEED
     frames = ATTACK_SEQUENCES.get((character_id, slot), range(clip.frames))
-    return len(frames) / clip.fps
+    return len(frames) / (clip.fps * ATTACK_SPEED)
 
 
 def attack_impact_time(character_id: str, slot: int) -> float | None:
@@ -159,7 +166,7 @@ def attack_impact_time(character_id: str, slot: int) -> float | None:
     if frame is None:
         return None
     clip = CLIPS[character_id][attack_clip(character_id, slot)]
-    return (frame - 1) / clip.fps
+    return (frame - 1) / (clip.fps * ATTACK_SPEED)
 
 
 def attack_frame(character_id: str, slot: int, elapsed: float) -> tuple[str, int] | None:
@@ -168,7 +175,16 @@ def attack_frame(character_id: str, slot: int, elapsed: float) -> tuple[str, int
     if clip is None:
         return None
     frames = ATTACK_SEQUENCES.get((character_id, slot), range(clip.frames))
-    return name, frames[min(len(frames) - 1, int(elapsed * clip.fps + 1e-8))]
+    return name, frames[min(len(frames) - 1, int(elapsed * clip.fps * ATTACK_SPEED + 1e-8))]
+
+
+def attack_lift(character_id: str, slot: int, elapsed: float) -> int:
+    if character_id != "warrior" or slot != 2:
+        return 0
+    impact_time = attack_impact_time(character_id, slot)
+    progress = min(1.0, max(0.0, elapsed / impact_time))
+    height = min(progress / 0.65, (1 - progress) / 0.35)
+    return round(160 * height * height * (3 - 2 * height))
 
 
 class CharacterAnimations:
@@ -267,13 +283,13 @@ class CharacterAnimations:
         clips = CLIPS.get(piece.character_id, {})
         for reaction in self._playing.get(piece.identifier, ()):
             if reaction.started <= now < reaction.ended:
-                index = min(len(reaction.frames) - 1, int((now - reaction.started) * reaction.clip.fps))
+                index = min(len(reaction.frames) - 1, int((now - reaction.started) * reaction.fps))
                 return reaction.name, reaction.frames[index]
         if piece.current_hp > 0:
             held = self._holding_stun.get(piece.identifier)
             if held is not None:
                 loop = STUN_MOTIONS[piece.character_id].loop
-                index = max(0, int((now - held.ended) * held.clip.fps))
+                index = max(0, int((now - held.ended) * held.fps))
                 return "stun", loop[index % len(loop)]
             if "idle" in clips:
                 name = "idle"
@@ -296,7 +312,8 @@ class CharacterAnimations:
         pose = attack_frame(piece.character_id, slot, elapsed)
         if pose is None:
             return False
-        self._draw_frame(*pose, piece, x, foot_y, height)
+        lift = attack_lift(piece.character_id, slot, elapsed)
+        self._draw_frame(*pose, piece, x, foot_y + lift, height)
         return True
 
     def draw_idle(self, piece, x: int, foot_y: int, height: int, elapsed: float) -> None:

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from pico2d import pico2d
 
+from character_animation import ATTACK_SPEED
 from skills import Effect
 
 EFFECTS = {
@@ -26,7 +27,7 @@ PER_CELL_EFFECTS = {
 GROUND_EFFECTS = {"warrior_slam", "archer_fall", "mage_lightning", "mage_fireball"}
 EFFECT_SCALES = {"assassin_cut": 1.8, "assassin_flurry": 1.8}
 FRAME_COUNT = 6
-FPS = 18
+FPS = 18 * ATTACK_SPEED
 
 
 @dataclass(frozen=True)
