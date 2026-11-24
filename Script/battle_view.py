@@ -475,8 +475,6 @@ class BattleView:
             age = now - self._cast_started
             if age < self.hit_feedback_seconds:
                 cast = self._shown_cast
-        if battle is not None:
-            self.warrior_aura.draw(board, now, self.cell_bounds, self.rectangle)
         for cell in legal:
             x, y = self.cell_center(cell)
             self.draw_cell_fill(cell, (37, 75, 77), (94, 177, 166))
@@ -507,6 +505,8 @@ class BattleView:
         if cast is not None and age < self.cast_flash_seconds:
             hit_ids = {hit.piece_id for hit in cast.hits if hit.damage > 0}
         flash_channel = round(65 + 190 * min(1.0, age / self.cast_flash_seconds))
+        if battle is not None:
+            self.warrior_aura.draw(board, now, self.cell_bounds)
         # 앞줄 기물이 윗줄 타일까지 올라오면 앞줄을 나중에 그려 깊이를 표현한다.
         for piece in sorted(board.pieces, key=lambda piece: piece.position[1]):
             x, _ = self.cell_center(piece.position)
@@ -545,6 +545,7 @@ class BattleView:
             with damage_tint(image, tint_channel):
                 image.composite_draw(0, "h" if mirrored else "", *placement)
         if battle is not None:
+            self.warrior_aura.draw(board, now, self.cell_bounds, front=True)
             self.attack_effects.draw(now, self.cell_bounds)
             for box in battle.boxes:
                 if box.owner.current_hp > 0:
