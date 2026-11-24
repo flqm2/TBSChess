@@ -1,21 +1,27 @@
-"""3×3 타일 외곽에서 노란 기운이 솟아오르는 워리어 보호막."""
-
-from ctypes import byref, c_int
-from math import ceil, hypot, sin, tau
+"""그린 보호막 이미지 시트를 3×3 타일 외곽에 맞춰 재생한다."""
 
 from pico2d import pico2d
 
 from passives import aura_cells
+from piece import Team
 
 
 class WarriorAura:
     inset = 4
-    spacing = 18
-    height = 110
+    frames = 6
+    fps = 6
+    # 원본 512px 프레임에서 바닥 외곽선이 지나는 위치.
+    footprint_left, footprint_right = 52, 456
+    rear_base, front_cut, front_base = 204, 328, 444
+    rear_height, front_height = 112, 84
+    opacity = 210
+
+    def __init__(self, path):
+        self.path = path
+        self.image = None
 
     @classmethod
     def bounds(cls, board, warrior, cell_bounds) -> tuple[int, int, int, int]:
-        # 중앙 칸과 주변 8칸을 하나로 감싼다. 보드 밖으로 나간 범위는 잘린다.
         cells = (warrior.position, *aura_cells(board, warrior))
         tiles = tuple(cell_bounds(cell) for cell in cells)
         return (min(tile[0] for tile in tiles) + cls.inset,
@@ -23,84 +29,62 @@ class WarriorAura:
                 max(tile[2] for tile in tiles) - cls.inset,
                 max(tile[3] for tile in tiles) - cls.inset)
 
-    @classmethod
-    def mesh(cls, board, now: float, cell_bounds, *, front: bool = False) -> list:
-        vertices = []
-        for warrior in board.living_pieces:
-            if warrior.character_id != "warrior":
-                continue
-            left, bottom, right, top = cls.bounds(board, warrior, cell_bounds)
-            edges = (((left, bottom), (right, bottom)),) if front else (
-                ((left, top), (right, top)),
-                ((left, bottom), (left, top)),
-                ((right, bottom), (right, top)),
-            )
-            phase = now * tau / 1.4 + sum(map(ord, warrior.identifier)) * 0.13
-            for index, (start, end) in enumerate(edges):
-                cls._wall(vertices, start, end, phase + index * 1.7, front)
-        return vertices
-
-    @classmethod
-    def _wall(cls, vertices, start, end, phase, front):
-        dx, dy = end[0] - start[0], end[1] - start[1]
-        steps = max(6, ceil(hypot(dx, dy) / cls.spacing))
-        base, middle, tips = [], [], []
-        for index in range(steps + 1):
-            x, y = start[0] + dx * index / steps, start[1] + dy * index / steps
-            height = (cls.height if index % 2 else 25) + 17 * sin(phase + index * 1.83)
-            sway = 8 * sin(phase * 0.8 + index * 1.31)
-            # 세로 방향의 벽도 기운의 끝을 옆으로 흔들어 두께가 보이게 한다.
-            sideways = sway + (9 if dx == 0 else 0)
-            base.append((x, y))
-            middle.append((x + sideways * 0.45, y + height * 0.45))
-            tips.append((x + sideways, y + height))
-        lower = (255, 204, 12, 48 if front else 72)
-        upper = (255, 237, 35, 22 if front else 35)
-        fade = (255, 247, 105, 5)
-        for index in range(steps):
-            cls._quad(vertices, base[index], base[index + 1], middle[index + 1], middle[index],
-                      lower, lower, upper, upper)
-            cls._quad(vertices, middle[index], middle[index + 1], tips[index + 1], tips[index],
-                      upper, upper, fade, fade)
-        cls._stroke(vertices, base, 14, (255, 203, 0, 65))
-        cls._stroke(vertices, base, 4, (255, 245, 100, 240))
-        cls._stroke(vertices, tips, 9, (255, 220, 0, 45))
-        cls._stroke(vertices, tips, 2.5, (255, 247, 70, 210))
-        for index in range(1, steps, 2):
-            cls._stroke(vertices, (base[index], middle[index], tips[index]),
-                        2, (255, 255, 167, 170 if front else 205))
-
     @staticmethod
-    def _quad(vertices, a, b, c, d, ca, cb, cc, cd):
-        vertices.extend(((a, ca), (b, cb), (c, cc), (a, ca), (c, cc), (d, cd)))
+    def horizontal_limits(board, warrior, cell_bounds, *, boundary_open=None) -> tuple[int, int]:
+        first, last = 0, board.columns - 1
+        if not (board.boundary_open if boundary_open is None else boundary_open):
+            if warrior.team is Team.BLUE:
+                last = board.columns // 2 - 1
+            else:
+                first = board.columns // 2
+        # 줄마다 조금 다른 실제 타일 경계 중 안쪽을 골라 경계막에 빛이 겹치지 않게 한다.
+        return (max(cell_bounds((first, row))[0] for row in range(board.rows)),
+                min(cell_bounds((last, row))[2] for row in range(board.rows)))
 
-    @classmethod
-    def _stroke(cls, vertices, points, width, color):
-        for a, b in zip(points, points[1:]):
-            dx, dy = b[0] - a[0], b[1] - a[1]
-            length = hypot(dx, dy)
-            if not length:
-                continue
-            nx, ny = -dy / length * width / 2, dx / length * width / 2
-            cls._quad(vertices, (a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny),
-                      (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny),
-                      color, color, color, color)
-
-    @classmethod
-    def draw(cls, board, now: float, cell_bounds, *, front: bool = False) -> None:
-        mesh = cls.mesh(board, now, cell_bounds, front=front)
-        if not mesh:
+    def draw(self, board, now: float, cell_bounds, *, front: bool = False, boundary_open=None) -> None:
+        warriors = tuple(piece for piece in board.living_pieces if piece.character_id == "warrior")
+        if not warriors:
             return
-        vertices = (pico2d.SDL_Vertex * len(mesh))(*(
-            pico2d.SDL_Vertex(pico2d.SDL_FPoint(x, pico2d.canvas_height - 1 - y),
-                             pico2d.SDL_Color(*color), pico2d.SDL_FPoint(0, 0))
-            for (x, y), color in mesh
-        ))
-        blend = c_int()
-        pico2d.SDL_GetRenderDrawBlendMode(pico2d.renderer, byref(blend))
-        pico2d.SDL_SetRenderDrawBlendMode(pico2d.renderer, pico2d.SDL_BLENDMODE_BLEND)
-        try:
-            if pico2d.SDL_RenderGeometry(pico2d.renderer, None, vertices, len(mesh), None, 0) < 0:
-                raise OSError("워리어 보호막을 그릴 수 없습니다.")
-        finally:
-            pico2d.SDL_SetRenderDrawBlendMode(pico2d.renderer, blend.value)
+        if self.image is None:
+            image = pico2d.load_image(str(self.path))
+            if image.w % 3 or image.h % 2 or image.w // 3 != image.h // 2:
+                raise ValueError("워리어 보호막은 정사각형 6프레임의 3열 × 2행 시트가 필요합니다.")
+            pico2d.SDL_SetTextureAlphaMod(image.texture, self.opacity)
+            self.image = image
+        image = self.image
+        frame = int(now * self.fps) % self.frames
+        row, column = divmod(frame, 3)
+        frame_size = image.w // 3
+        source_scale = frame_size / 512
+        for warrior in warriors:
+            left, bottom, right, top = self.bounds(board, warrior, cell_bounds)
+            scale_x = (right - left) / (self.footprint_right - self.footprint_left)
+            width = 512 * scale_x
+            image_left = left - self.footprint_left * scale_x
+            clip_left, clip_right = self.horizontal_limits(board, warrior, cell_bounds,
+                                                           boundary_open=boundary_open)
+            visible_left = max(image_left, clip_left)
+            visible_right = min(image_left + width, clip_right)
+            if visible_left >= visible_right:
+                continue
+            source_left = round((visible_left - image_left) / width * frame_size)
+            source_right = round((visible_right - image_left) / width * frame_size)
+            if source_left >= source_right:
+                continue
+            x = (visible_left + visible_right) / 2
+            visible_width = visible_right - visible_left
+            # 불꽃 높이는 고정하고, 사이의 옆면만 범위 높이에 맞춰 늘린다.
+            # 한 프레임을 나눠 그려 앞뒤의 그림과 재생 프레임이 정확히 이어진다.
+            front_scale = self.front_height / (self.front_base - self.front_cut)
+            bands = ((self.front_cut, 512, bottom - (512 - self.front_base) * front_scale,
+                      (512 - self.front_cut) * front_scale),) if front else (
+                (0, self.rear_base, top, self.rear_height),
+                (self.rear_base, self.front_cut, bottom + self.front_height,
+                 top - bottom - self.front_height),
+            )
+            for start, end, dest_bottom, height in bands:
+                source_top, source_bottom = round(start * source_scale), round(end * source_scale)
+                image.clip_draw(column * frame_size + source_left,
+                                image.h - row * frame_size - source_bottom,
+                                source_right - source_left, source_bottom - source_top,
+                                x, dest_bottom + height / 2, visible_width, height)

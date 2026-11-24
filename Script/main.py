@@ -88,6 +88,7 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
             view.images.clear()
             view.character_animations.images.clear()
             view.assassin_marks.images.clear()
+            view.warrior_aura.image = None
             view.grayscale_portraits.clear()
             view.card_faces.clear()
             view.card_back = None
