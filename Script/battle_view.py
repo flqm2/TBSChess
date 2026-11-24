@@ -17,11 +17,12 @@ from death_presentation import DeathPresentation
 from character_data import CHARACTERS
 from cards import Suit
 from dice_view import DiceView
-from passives import DESCRIPTIONS, aura_cells
+from passives import DESCRIPTIONS
 from piece import Job, Piece, Team
 from portraits import damage_tint, load_grayscale_portrait, load_portrait
 from prototype import ActionMode, Prototype
 from skills import Effect
+from warrior_aura import WarriorAura
 
 
 CANVAS_WIDTH, CANVAS_HEIGHT = 1920, 1080
@@ -103,6 +104,7 @@ class BattleView:
         self.character_animations = CharacterAnimations(self.resource_dir, self.sprite_layouts)
         self.attack_effects = AttackEffects(self.resource_dir / "Effects")
         self.assassin_marks = AssassinMarks(self.resource_dir / "Effects" / "AssassinMark")
+        self.warrior_aura = WarriorAura()
         self.death_presentation = DeathPresentation()
         self._scene_image = None
         self.arena = ArenaView(self.resource_dir / "Arena")
@@ -474,12 +476,7 @@ class BattleView:
             if age < self.hit_feedback_seconds:
                 cast = self._shown_cast
         if battle is not None:
-            for warrior in board.living_pieces:
-                if warrior.character_id != "warrior":
-                    continue
-                for cell in aura_cells(board, warrior):
-                    tint = (37, 56, 62) if cell[0] < 4 else (61, 48, 55)
-                    self.rectangle(self.cell_bounds(cell, 3), tint, alpha=86)
+            self.warrior_aura.draw(board, now, self.cell_bounds, self.rectangle)
         for cell in legal:
             x, y = self.cell_center(cell)
             self.draw_cell_fill(cell, (37, 75, 77), (94, 177, 166))
