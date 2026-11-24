@@ -11,8 +11,8 @@ from portraits import damage_tint
 
 # 원본 픽셀의 2배 해상도로 텍스처를 올려 큰 시트도 작은 렌더러에서 재생한다.
 BASE_FRAME_SIZE = 96
-# 공격 모션·타격·이펙트·피격을 기존보다 75% 느리게 재생한다.
-ATTACK_SPEED = 0.25
+# 공격 모션·타격·이펙트·피격을 원래 재생 속도로 맞춘다.
+ATTACK_SPEED = 1.0
 
 
 @dataclass(frozen=True)
