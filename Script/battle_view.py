@@ -475,6 +475,8 @@ class BattleView:
             age = now - self._cast_started
             if age < self.hit_feedback_seconds:
                 cast = self._shown_cast
+            self.warrior_aura.draw_floor(board, self.cell_bounds, self.rectangle,
+                                        boundary_open=board.boundary_open and not battle.final_opening_pending)
         for cell in legal:
             x, y = self.cell_center(cell)
             self.draw_cell_fill(cell, (37, 75, 77), (94, 177, 166))

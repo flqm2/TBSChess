@@ -15,6 +15,8 @@ class WarriorAura:
     rear_base, front_cut, front_base = 204, 328, 444
     rear_height, front_height = 112, 84
     opacity = 210
+    floor_color = (255, 236, 138)
+    floor_opacity = 44
 
     def __init__(self, path):
         self.path = path
@@ -40,6 +42,18 @@ class WarriorAura:
         # 줄마다 조금 다른 실제 타일 경계 중 안쪽을 골라 경계막에 빛이 겹치지 않게 한다.
         return (max(cell_bounds((first, row))[0] for row in range(board.rows)),
                 min(cell_bounds((last, row))[2] for row in range(board.rows)))
+
+    def draw_floor(self, board, cell_bounds, rectangle, *, boundary_open=None) -> None:
+        for warrior in board.living_pieces:
+            if warrior.character_id != "warrior":
+                continue
+            left, bottom, right, top = self.bounds(board, warrior, cell_bounds)
+            clip_left, clip_right = self.horizontal_limits(board, warrior, cell_bounds,
+                                                           boundary_open=boundary_open)
+            left, right = max(left, clip_left), min(right, clip_right)
+            if left < right:
+                rectangle((left, bottom, right, top), self.floor_color,
+                          alpha=self.floor_opacity)
 
     def draw(self, board, now: float, cell_bounds, *, front: bool = False, boundary_open=None) -> None:
         warriors = tuple(piece for piece in board.living_pieces if piece.character_id == "warrior")
