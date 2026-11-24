@@ -389,8 +389,9 @@ class Prototype:
                             stun_applied=stun_applied, passive_triggered=result.passive_triggered,
                             mark_executed=result.mark_executed))
         if skill.effect is Effect.RETREAT:
-            x, y = caster.position
-            self._shift_piece(caster, (x - forward, y))
+            destination = self.retreat_destination(caster)
+            if destination is not None:
+                caster.position = destination
         return SkillCast(cells, tuple(hits))
 
     @staticmethod
@@ -436,6 +437,13 @@ class Prototype:
             remaining.append(box)
         self.boxes = remaining
         return SkillCast(tuple(moved), tuple(hits)) if moved else None
+
+    def retreat_destination(self, piece: Piece) -> Cell | None:
+        x, y = piece.position
+        destination = (x - piece.facing, y)
+        if self.board.allows_movement(piece.team, destination) and self.board.piece_at(destination) is None:
+            return destination
+        return None
 
     def _shift_piece(self, piece: Piece, cell: Cell) -> None:
         if self.board.allows_movement(piece.team, cell) and self.board.piece_at(cell) is None:

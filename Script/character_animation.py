@@ -13,6 +13,10 @@ from portraits import damage_tint
 BASE_FRAME_SIZE = 96
 # 공격 모션·타격·이펙트·피격을 원래 재생 속도로 맞춘다.
 ATTACK_SPEED = 1.0
+BACKSHOT_TAKEOFF_FRAME = 5
+BACKSHOT_LANDING_FRAME = 9
+# 128×128 원본 도트 기준. 점프 프레임에 그려진 가로 후퇴를 발 위치에 맞춰 보정한다.
+BACKSHOT_RECOIL_X = (0, 0, 0, 0, 21, 24, 25, 17, 0)
 
 
 @dataclass(frozen=True)
@@ -187,6 +191,13 @@ def attack_lift(character_id: str, slot: int, elapsed: float) -> int:
     return round(160 * height * height * (3 - 2 * height))
 
 
+def backshot_progress(elapsed: float) -> float:
+    frame = max(0.0, elapsed) * CLIPS["archer"]["skill1"].fps * ATTACK_SPEED
+    progress = min(1.0, max(0.0, (frame - (BACKSHOT_TAKEOFF_FRAME - 1))
+                            / (BACKSHOT_LANDING_FRAME - BACKSHOT_TAKEOFF_FRAME)))
+    return progress * progress * (3 - 2 * progress)
+
+
 class CharacterAnimations:
     def __init__(self, resource_dir, layouts):
         self.layouts = layouts
@@ -340,6 +351,9 @@ class CharacterAnimations:
         # 이펙트 공간이 넓은 시트에서도 캐릭터의 크기와 첫 프레임의 발 위치를 유지한다.
         shift_x = (clip.width - layout.image_width * source_ratio) / 2 - clip.x_padding
         shift_y = (clip.height - layout.image_height * source_ratio) / 2
+        if character_id == "archer" and name == "skill1":
+            # 시트의 점프 높이는 유지하고 가로 이동은 보드의 후퇴 경로로 통일한다.
+            shift_x += BACKSHOT_RECOIL_X[frame] * clip.pixel_scale
         with damage_tint(image, tint_channel):
             image.clip_composite_draw(left, bottom, texture_width, texture_height, 0, "h" if mirrored else "",
                                       base_x + piece.facing * shift_x * scale, base_y + shift_y * scale,

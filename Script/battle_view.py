@@ -12,7 +12,7 @@ from pico2d import pico2d
 from arena_view import ArenaView
 from assassin_marks import AssassinMarks
 from attack_effects import AttackEffects
-from character_animation import ATTACK_SPEED, CLIPS, CharacterAnimations, attack_duration, attack_impact_time
+from character_animation import ATTACK_SPEED, CLIPS, CharacterAnimations, attack_duration, attack_impact_time, backshot_progress
 from death_presentation import DeathPresentation
 from character_data import CHARACTERS
 from cards import Suit
@@ -49,17 +49,14 @@ class RetreatMotion:
     origin: tuple[int, int]
     destination: tuple[int, int]
     started: float
-    duration: float = 0.24 / ATTACK_SPEED
 
-    def playing(self, now: float) -> bool:
-        return self.started <= now < self.started + self.duration
-
-    def offset(self, now: float, cell_center) -> tuple[int, int]:
-        progress = min(1.0, max(0.0, (now - self.started) / self.duration))
-        remaining = 1 - progress * progress * (3 - 2 * progress)
+    def offset(self, now: float, position: tuple[int, int], cell_center) -> tuple[int, int]:
+        progress = backshot_progress(now - self.started)
         origin_x, origin_y = cell_center(self.origin)
         target_x, target_y = cell_center(self.destination)
-        return round((origin_x - target_x) * remaining), round((origin_y - target_y) * remaining)
+        base_x, base_y = cell_center(position)
+        return (round(origin_x + (target_x - origin_x) * progress - base_x),
+                round(origin_y + (target_y - origin_y) * progress - base_y))
 
 
 class BattleView:
@@ -165,6 +162,13 @@ class BattleView:
             self._shown_attack = battle.pending_skill
             self._attack_started = now
             self._attack_paused_at = None
+            self._retreat_motion = None
+            pending = battle.pending_skill
+            if pending is not None and pending.skill.effect is Effect.RETREAT:
+                destination = battle.retreat_destination(battle.current)
+                if destination is not None:
+                    self._retreat_motion = RetreatMotion(battle.current.identifier,
+                                                        battle.current.position, destination, now)
         if battle.last_cast is not self._shown_cast:
             self._shown_cast = battle.last_cast
             self._cast_started = now
@@ -199,14 +203,9 @@ class BattleView:
             self._attack_started += now - self._attack_paused_at
             self._attack_paused_at = None
         if self.attack_elapsed(now) >= self._attack_duration(battle):
-            caster = battle.current
-            origin = caster.position
-            retreating = battle.pending_skill.skill.effect is Effect.RETREAT
             if not battle.pending_impact_applied:
                 self.attack_effects.play(battle, now)
             battle.resolve_pending_skill()
-            if retreating and caster.position != origin:
-                self._retreat_motion = RetreatMotion(caster.identifier, origin, caster.position, now)
             self._sync_combat(battle, real_now)
 
     def update_combat(self, battle: Prototype) -> None:
@@ -219,8 +218,6 @@ class BattleView:
             self._sync_combat(battle, real_now)
 
     def _showing_impact(self, now: float) -> bool:
-        if self._retreat_motion is not None and self._retreat_motion.playing(now):
-            return True
         if self.character_animations.playing_one_shot(now) or self.attack_effects.playing(now):
             return True
         cast = self._shown_cast
@@ -235,7 +232,7 @@ class BattleView:
 
     def piece_offset(self, piece: Piece, now: float) -> tuple[int, int]:
         if self._retreat_motion is not None and self._retreat_motion.piece_id == piece.identifier:
-            return self._retreat_motion.offset(now, self.cell_center)
+            return self._retreat_motion.offset(now, piece.position, self.cell_center)
         return 0, 0
 
     @classmethod
