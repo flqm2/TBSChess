@@ -1,0 +1,31 @@
+"""영웅 이펙트 시트의 프레임 선택과 공통 텍스처 캐시."""
+
+from pico2d import pico2d
+
+
+class EffectSheets:
+    def __init__(self, directory):
+        self.directory = directory
+        self.images = {}
+
+    def draw(self, name, frame, x, y, width, height, *, facing=1, angle=0, alpha=255):
+        columns = 4 if name == "gambler_box" else 3
+        frames = columns * 2
+        if name not in self.images:
+            image = pico2d.load_image(str(self.directory / f"{name}.png"))
+            if image.w % columns or image.h % 2 or image.w // columns != image.h // 2:
+                raise ValueError(f"영웅 이펙트는 {columns}열 × 2행의 정사각형 프레임이 필요합니다: {name}")
+            self.images[name] = image
+        image = self.images[name]
+        frame = min(frames - 1, max(0, int(frame)))
+        row, column = divmod(frame, columns)
+        size = image.w // columns
+        if alpha != 255:
+            pico2d.SDL_SetTextureAlphaMod(image.texture, alpha)
+        try:
+            image.clip_composite_draw(column * size, image.h - (row + 1) * size,
+                                      size, size, angle, "h" if facing < 0 else "",
+                                      x, y, width, height)
+        finally:
+            if alpha != 255:
+                pico2d.SDL_SetTextureAlphaMod(image.texture, 255)
