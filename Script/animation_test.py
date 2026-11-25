@@ -5,7 +5,7 @@ from time import monotonic
 from pico2d import pico2d
 
 from battle_view import BattleView
-from cards import CardDraw, Suit
+from cards import MAGIC_BOX, CardDraw, Suit
 from character_animation import CLIPS, attack_frame
 from character_data import CHARACTERS, CHARACTER_BY_ID
 from piece import Job, Team
@@ -84,6 +84,12 @@ class AnimationTestView(BattleView):
         if self.game.redraw_pending and not self.card_revealing(self.game):
             self.game.resolve_redraw()
             self.choose_card_target()
+        if (self.selected.identifier == "cardmaster" and self.status == MAGIC_BOX.name
+                and self.game.pending_skill is None and self.game.pending_box_step is None
+                and not self.game.final_opening_pending and not self.game.is_over
+                and self.game.current.team is not self.subject.team
+                and any(box.owner is self.subject and box.ready for box in self.game.boxes)):
+            self.game._finish_action("상자 연출 테스트")
 
     @staticmethod
     def button_bounds(index, bottom, top, columns=6):

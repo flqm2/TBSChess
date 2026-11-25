@@ -51,7 +51,7 @@ class CharacterGuideView(AnimationTestView):
     def update(self) -> None:
         super().update()
         # 시연 후에도 선택한 기물의 능력을 표시한다. 실제 경기는 진행하지 않는다.
-        if (self.game.pending_skill is None and not self.game.redraw_pending
+        if (self.game.pending_skill is None and self.game.pending_box_step is None and not self.game.redraw_pending
                 and self.game.current is not self.subject):
             self.game.turns = TurnManager((self.subject, *(
                 piece for piece in self.game.board.pieces if piece is not self.subject)))

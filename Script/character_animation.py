@@ -86,6 +86,7 @@ STUN_MOTIONS = {
 
 ATTACK_SEQUENCES = {
     ("assassin", 0): (*range(12), *range(6, -1, -1)),
+    ("mage", 2): (*range(7), 7, 8, 7, 8, 7, 8, *range(9, 21)),
 }
 IMPACT_FRAMES = {
     ("mage", 0): 11,
@@ -98,7 +99,7 @@ IMPACT_FRAMES = {
     ("assassin", 1): 9,
     ("slayer", 2): 13,
     ("warrior", 2): 12,
-    ("mage", 2): 15,
+    ("mage", 2): 10,
 }
 
 
@@ -170,7 +171,8 @@ def attack_impact_time(character_id: str, slot: int) -> float | None:
     if frame is None:
         return None
     clip = CLIPS[character_id][attack_clip(character_id, slot)]
-    return (frame - 1) / (clip.fps * ATTACK_SPEED)
+    sequence = ATTACK_SEQUENCES.get((character_id, slot), range(clip.frames))
+    return sequence.index(frame - 1) / (clip.fps * ATTACK_SPEED)
 
 
 def attack_frame(character_id: str, slot: int, elapsed: float) -> tuple[str, int] | None:

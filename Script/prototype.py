@@ -14,7 +14,7 @@ from itertools import zip_longest
 from random import choice
 
 from board import Board
-from cards import CARD_SKILLS, MAGIC_BOX, REDRAW, TARGETED_EFFECTS, CardDraw, MagicBox, Suit
+from cards import CARD_SKILLS, MAGIC_BOX, REDRAW, TARGETED_EFFECTS, BoxStep, CardDraw, MagicBox, Suit
 from final_battle import FinalBattleRules
 from initiative import InitiativeRoll, roll_initiative
 from movement import MovementRules
@@ -68,6 +68,8 @@ class Prototype:
         self.last_cast: SkillCast | None = None
         self.pending_skill: PendingSkill | None = None
         self._pending_impact: SkillCast | None = None
+        self._pending_impact_cells: set[Cell] = set()
+        self._pending_protected: set[str] | None = None
         self._animate_skills = animate_skills
         self.winner: Team | None = None
         self.drawn = False
@@ -78,6 +80,7 @@ class Prototype:
         self.redraw_pending = False
         self.card_target_pending = False
         self.boxes: list[MagicBox] = []
+        self.pending_box_steps: deque[BoxStep] = deque()
         self.combat_notices: list[tuple[str, str]] = []
         self.last_stun_skips: tuple[Piece, ...] = ()
         self._revival_choices: deque[Piece] = deque()
@@ -155,6 +158,10 @@ class Prototype:
     def revival_pending(self) -> Piece | None:
         return self._revival_choices[0] if self._revival_choices else None
 
+    @property
+    def pending_box_step(self) -> BoxStep | None:
+        return self.pending_box_steps[0] if self.pending_box_steps else None
+
     def choose_revival_card(self, suit: Suit) -> None:
         if not self._revival_choices:
             return
@@ -171,6 +178,8 @@ class Prototype:
             return "차단막 해제 중"
         if self.pending_skill is not None:
             return "스킬 발동 중"
+        if self.pending_box_step is not None:
+            return "마법사의 상자 발동 중"
         if self.revival_pending is not None:
             return "부활 카드 선택 중"
         if self.redraw_pending and not (slot == 0 and self.card_target_pending):
@@ -185,7 +194,7 @@ class Prototype:
 
     def open_movement(self) -> None:
         if (self.is_over or self.final_opening_pending or self.pending_skill is not None
-                or self.redraw_pending or self.revival_pending is not None):
+                or self.pending_box_step is not None or self.redraw_pending or self.revival_pending is not None):
             return
         if not self.legal_moves:
             self.message, self.failed = "이동할 수 있는 칸이 없습니다.", True
@@ -197,7 +206,7 @@ class Prototype:
 
     def open_attack(self) -> None:
         if (self.is_over or self.final_opening_pending or self.pending_skill is not None or self.revival_pending is not None
-                or self.action_mode is ActionMode.ATTACK):
+                or self.pending_box_step is not None or self.action_mode is ActionMode.ATTACK):
             return
         if self.redraw_pending and not self.card_target_pending:
             return
@@ -285,6 +294,9 @@ class Prototype:
         return True
 
     def _cast(self, slot: int, skill: Skill, cells: tuple[Cell, ...]) -> None:
+        self._pending_impact = None
+        self._pending_impact_cells.clear()
+        self._pending_protected = None
         self.pending_skill = PendingSkill(slot, skill, cells)
         if not self._animate_skills:
             self.resolve_pending_skill()
@@ -293,11 +305,24 @@ class Prototype:
     def pending_impact_applied(self) -> bool:
         return self._pending_impact is not None
 
-    def apply_pending_impact(self) -> None:
+    def apply_pending_impact(self, cells: tuple[Cell, ...] | None = None) -> bool:
         pending = self.pending_skill
-        if self._pending_impact is None and pending is not None and pending.skill.effect is not Effect.REDRAW:
-            self._pending_impact = self._apply_skill(self.current, pending.skill, pending.cells)
-            self._record_casts([self._pending_impact], self.current.identifier)
+        if pending is None or pending.skill.effect is Effect.REDRAW:
+            return False
+        if cells is None and self._pending_impact is not None:
+            return False
+        cells = tuple(cell for cell in (pending.cells if cells is None else cells)
+                      if cell in pending.cells and cell not in self._pending_impact_cells)
+        if not cells:
+            return False
+        if self._pending_protected is None:
+            self._pending_protected = protected_pieces(self.board)
+        cast = self._apply_skill(self.current, pending.skill, cells, protected=self._pending_protected)
+        self._pending_impact_cells.update(cells)
+        previous = self._pending_impact
+        self._pending_impact = SkillCast((*previous.cells, *cast.cells), (*previous.hits, *cast.hits)) if previous else cast
+        self._record_casts([cast], self.current.identifier)
+        return True
 
     def resolve_pending_skill(self) -> None:
         pending = self.pending_skill
@@ -314,6 +339,8 @@ class Prototype:
             return
         impact = self._pending_impact
         self._pending_impact = None
+        self._pending_impact_cells.clear()
+        self._pending_protected = None
         cast = impact if impact is not None else self._apply_skill(caster, skill, pending.cells)
         if pending.hero_skill:
             caster.hero_skill_round = self.turns.round
@@ -334,7 +361,7 @@ class Prototype:
             action = f"{'카드 뽑기 → ' if self.redraw_pending else ''}{self.card_draw.suit.label} 카드 던지기"
         self._finish_action(f"{action} · {detail}", cast if impact is None else None)
 
-    def _apply_skill(self, caster: Piece, skill: Skill, cells: tuple[Cell, ...]) -> SkillCast:
+    def _apply_skill(self, caster: Piece, skill: Skill, cells: tuple[Cell, ...], *, protected=None) -> SkillCast:
         if skill.effect is Effect.EMPOWER:
             caster.empowered_mark = True
             return SkillCast(cells, ())
@@ -347,9 +374,14 @@ class Prototype:
             return SkillCast(cells, ())
         if skill.effect is Effect.MAGIC_BOX:
             self.boxes = [box for box in self.boxes if box.owner is not caster]
+            self.pending_box_steps = deque(step for step in self.pending_box_steps if step.box.owner is not caster)
             box = MagicBox(caster, cells[0], skill.damage)
             self.boxes.append(box)
+            if self._animate_skills:
+                self._queue_box_step(box, spawn=True)
+                return SkillCast(cells, ())
             hit = self._box_hit(box)
+            self._move_box(box, self.box_destination(box))
             return SkillCast(cells, (hit,) if hit else ())
         if skill.effect is Effect.HEAL_STRIKE:
             self._heal(caster)
@@ -359,7 +391,7 @@ class Prototype:
         hits = []
         forward = caster.facing
         targets = tuple(self.board.piece_at(cell) for cell in cells)
-        protected = protected_pieces(self.board)
+        protected = protected_pieces(self.board) if protected is None else protected
         for target in targets:
             if skill.effect is Effect.HEAL_ALLIES:
                 if target is not None and target.team is caster.team and target is not caster:
@@ -416,27 +448,83 @@ class Prototype:
         return result
 
     def _advance_boxes(self) -> SkillCast | None:
-        remaining = []
         hits = []
         moved = []
-        for box in self.boxes:
-            if box.owner.current_hp == 0:
+        self.boxes = [box for box in self.boxes if box.owner.current_hp > 0]
+        for box in tuple(self.boxes):
+            if box.owner.team is self.current.team or not box.ready:
                 continue
-            if box.owner.team is not self.current.team:
-                cell = box.next_cell()
-                if not self.board.in_territory(self.current.team, cell):
-                    continue
-                box.cell = cell
-                box.damage += 10
-                moved.append(box.cell)
-                hit = self._box_hit(box)
-                if hit is not None:
-                    hits.append(hit)
-                if cell[0] in (0, self.board.columns - 1):
-                    continue
-            remaining.append(box)
-        self.boxes = remaining
+            if self._animate_skills:
+                self._queue_box_step(box)
+                continue
+            moved.append(box.cell)
+            hit = self._box_hit(box)
+            if hit is not None:
+                hits.append(hit)
+            self._move_box(box, self.box_destination(box))
         return SkillCast(tuple(moved), tuple(hits)) if moved else None
+
+    def box_destination(self, box: MagicBox) -> Cell | None:
+        destination = box.next_cell()
+        enemy = Team.RED if box.owner.team is Team.BLUE else Team.BLUE
+        return destination if self.board.in_territory(enemy, destination) else None
+
+    def _queue_box_step(self, box: MagicBox, *, spawn=False) -> None:
+        if any(step.box is box for step in self.pending_box_steps):
+            return
+        box.ready = False
+        self.pending_box_steps.append(BoxStep(box, self.box_destination(box), spawn))
+
+    def _move_box(self, box: MagicBox, destination: Cell | None) -> None:
+        if destination is None:
+            self.boxes = [other for other in self.boxes if other is not box]
+        else:
+            box.cell = destination
+            box.damage += 10
+            box.ready = True
+
+    def apply_box_impact(self) -> None:
+        step = self.pending_box_step
+        if step is None or step.impacted:
+            return
+        step.impacted = True
+        if step.box.owner.current_hp == 0 or not any(box is step.box for box in self.boxes):
+            return
+        hit = self._box_hit(step.box)
+        self._record_casts([SkillCast((step.box.cell,), (hit,) if hit else ())], step.box.owner.identifier)
+
+    def complete_box_step(self) -> None:
+        step = self.pending_box_step
+        if step is None:
+            return
+        self.apply_box_impact()
+        self.pending_box_steps.popleft()
+        box = step.box
+        if box.owner.current_hp > 0 and any(other is box for other in self.boxes):
+            self._move_box(box, step.destination)
+            if (step.spawn and box.ready and any(other is box for other in self.boxes)
+                    and box.owner.team is not self.current.team and self.current.current_hp > 0):
+                self._queue_box_step(box)
+        else:
+            self.boxes = [other for other in self.boxes if other is not box]
+        if self.pending_box_steps:
+            return
+        heroes = self._update_survivors()
+        restart = self._enter_final_if_ready()
+        self.board.refresh_facing()
+        if not self.is_over and (restart or self.current.current_hp == 0):
+            casts = []
+            self.last_stun_skips = self._advance_turns(casts, heroes, restart, defer_opening=True)
+            self._record_casts(casts)
+        if self.is_over:
+            self.card_draw = None
+            self.message = self.result_label
+        elif self.final_opening_pending:
+            self.card_draw = None
+            self.message = "차단막 해제 중."
+        elif not self.pending_box_steps:
+            self.message = f"{self.current.identifier} {self.current.name} 차례."
+            self._draw_turn_card()
 
     def retreat_destination(self, piece: Piece) -> Cell | None:
         x, y = piece.position
@@ -515,6 +603,8 @@ class Prototype:
                 casts.append(box_cast)
                 if box_cast.hits:
                     heroes.extend(self._update_survivors())
+            if self.pending_box_steps:
+                break
             restart_round = self._enter_final_if_ready()
             if not restart_round and self.current.current_hp > 0:
                 break
@@ -569,7 +659,7 @@ class Prototype:
 
     def try_move(self, destination: tuple[int, int] | None) -> bool:
         if (self.is_over or self.final_opening_pending or self.pending_skill is not None
-                or self.redraw_pending or self.revival_pending is not None):
+                or self.pending_box_step is not None or self.redraw_pending or self.revival_pending is not None):
             return False
         piece = self.current
         reason = self.movement.rejection(piece, destination)

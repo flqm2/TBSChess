@@ -29,10 +29,19 @@ class MagicBox:
     owner: Piece
     cell: Cell
     damage: int
+    ready: bool = True
 
     def next_cell(self) -> Cell:
         x, y = self.cell
         return x + (1 if self.owner.team is Team.BLUE else -1), y
+
+
+@dataclass
+class BoxStep:
+    box: MagicBox
+    destination: Cell | None
+    spawn: bool = False
+    impacted: bool = False
 
 
 THROW = "카드 던지기"

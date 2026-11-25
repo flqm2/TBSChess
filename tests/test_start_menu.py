@@ -115,6 +115,8 @@ class CharacterGuideTests(unittest.TestCase):
         for _ in range(8):
             if self.view.game.pending_skill is not None:
                 self.view.game.resolve_pending_skill()
+            while self.view.game.pending_box_step is not None:
+                self.view.game.complete_box_step()
             self.view.update()
             if self.view.game.pending_skill is None and not self.view.game.redraw_pending:
                 break

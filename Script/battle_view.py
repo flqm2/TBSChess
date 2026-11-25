@@ -12,11 +12,13 @@ from pico2d import pico2d
 from arena_view import ArenaView
 from assassin_marks import AssassinMarks
 from attack_effects import AttackEffects
+from box_effects import BoxEffects
 from character_animation import ATTACK_SPEED, CLIPS, CharacterAnimations, attack_duration, attack_impact_time, backshot_progress
 from death_presentation import DeathPresentation
 from character_data import CHARACTERS
 from cards import Suit
 from dice_view import DiceView
+from hero_effects import HeroEffects
 from passives import DESCRIPTIONS
 from piece import Job, Piece, Team
 from portraits import damage_tint, load_grayscale_portrait, load_portrait
@@ -100,6 +102,8 @@ class BattleView:
         self.grayscale_portraits = {}
         self.character_animations = CharacterAnimations(self.resource_dir, self.sprite_layouts)
         self.attack_effects = AttackEffects(self.resource_dir / "Effects")
+        self.hero_effects = HeroEffects(self.resource_dir / "Effects" / "Hero")
+        self.box_effects = BoxEffects(self.hero_effects.sheets)
         self.assassin_marks = AssassinMarks(self.resource_dir / "Effects" / "AssassinMark")
         self.warrior_aura = WarriorAura(self.resource_dir / "Effects" / "warrior_aura.png")
         self.death_presentation = DeathPresentation()
@@ -157,6 +161,8 @@ class BattleView:
             self._retreat_motion = None
             self.death_presentation.reset(real_now)
             self.attack_effects.playback = None
+            self.hero_effects.cast = None
+            self.box_effects.step = None
         now = self.death_presentation.advance(real_now)
         if battle.pending_skill is not self._shown_attack:
             self._shown_attack = battle.pending_skill
@@ -169,17 +175,19 @@ class BattleView:
                 if destination is not None:
                     self._retreat_motion = RetreatMotion(battle.current.identifier,
                                                         battle.current.position, destination, now)
+            self.hero_effects.sync(battle, now)
         if battle.last_cast is not self._shown_cast:
             self._shown_cast = battle.last_cast
             self._cast_started = now
         self.character_animations.sync(battle, now)
         self.death_presentation.sync(battle, now, CLIPS)
+        self.box_effects.sync(battle, now)
         self.arena.sync(battle, real_now, ready=battle.pending_skill is None and not self._showing_impact(now))
         return now
 
-    @staticmethod
-    def _attack_duration(battle: Prototype) -> float:
-        return attack_duration(battle.current.character_id, battle.pending_skill.slot)
+    def _attack_duration(self, battle: Prototype) -> float:
+        return max(attack_duration(battle.current.character_id, battle.pending_skill.slot),
+                   self.hero_effects.duration())
 
     def attack_elapsed(self, now: float) -> float:
         if self._attack_paused_at is not None:
@@ -189,7 +197,11 @@ class BattleView:
     def _update_attack(self, battle: Prototype, now: float, real_now: float) -> None:
         character_id = battle.current.character_id
         impact_time = attack_impact_time(character_id, battle.pending_skill.slot)
-        if (impact_time is not None and not battle.pending_impact_applied
+        if self.hero_effects.cast is not None:
+            for time, cells in self.hero_effects.impacts():
+                if self.attack_elapsed(now) + 1e-8 >= time and battle.apply_pending_impact(cells):
+                    self._sync_combat(battle, real_now)
+        elif (impact_time is not None and not battle.pending_impact_applied
                 and self.attack_elapsed(now) >= impact_time):
             battle.apply_pending_impact()
             pending = battle.pending_skill
@@ -202,7 +214,7 @@ class BattleView:
         if self._attack_paused_at is not None and not self._showing_impact(now):
             self._attack_started += now - self._attack_paused_at
             self._attack_paused_at = None
-        if self.attack_elapsed(now) >= self._attack_duration(battle):
+        if self.attack_elapsed(now) + 1e-8 >= self._attack_duration(battle):
             if not battle.pending_impact_applied:
                 self.attack_effects.play(battle, now)
             battle.resolve_pending_skill()
@@ -213,11 +225,16 @@ class BattleView:
         now = self._sync_combat(battle, real_now)
         if battle.pending_skill is not None:
             self._update_attack(battle, now, real_now)
+        if battle.pending_box_step is not None:
+            self.box_effects.update(battle, now)
+            self._sync_combat(battle, real_now)
         if battle.final_opening_pending and self.arena.opening_finished(real_now):
             battle.complete_final_opening()
             self._sync_combat(battle, real_now)
 
     def _showing_impact(self, now: float) -> bool:
+        if self.box_effects.step is not None:
+            return True
         if self.character_animations.playing_one_shot(now) or self.attack_effects.playing(now):
             return True
         cast = self._shown_cast
@@ -228,7 +245,7 @@ class BattleView:
 
     def combat_animating(self, battle: Prototype) -> bool:
         now = self._sync_combat(battle, monotonic())
-        return battle.pending_skill is not None or self._showing_impact(now)
+        return battle.pending_skill is not None or battle.pending_box_step is not None or self._showing_impact(now)
 
     def piece_offset(self, piece: Piece, now: float) -> tuple[int, int]:
         if self._retreat_motion is not None and self._retreat_motion.piece_id == piece.identifier:
@@ -507,6 +524,7 @@ class BattleView:
         if battle is not None:
             self.warrior_aura.draw(board, now, self.cell_bounds,
                                   boundary_open=board.boundary_open and not battle.final_opening_pending)
+            self.hero_effects.draw_behind(now, self.cell_bounds)
         # 앞줄 기물이 윗줄 타일까지 올라오면 앞줄을 나중에 그려 깊이를 표현한다.
         for piece in sorted(board.pieces, key=lambda piece: piece.position[1]):
             x, _ = self.cell_center(piece.position)
@@ -548,12 +566,11 @@ class BattleView:
             self.warrior_aura.draw(board, now, self.cell_bounds, front=True,
                                   boundary_open=board.boundary_open and not battle.final_opening_pending)
             self.attack_effects.draw(now, self.cell_bounds)
+            self.hero_effects.draw(now, self.cell_bounds)
+            self.box_effects.draw(battle, now, self.cell_bounds)
             for box in battle.boxes:
-                if box.owner.current_hp > 0:
+                if box.owner.current_hp > 0 and box.ready:
                     _, _, right, top = self.cell_bounds(box.cell)
-                    bounds = (right - 32, top - 26, right - 4, top - 4)
-                    self.rectangle(bounds, (89, 54, 104))
-                    self.rectangle(bounds, self.accent, False)
                     self.centered_label(right - 18, top - 15, str(box.damage), 16, self.accent)
         for piece in board.living_pieces:
             left, bottom, right, top = self.cell_bounds(piece.position)

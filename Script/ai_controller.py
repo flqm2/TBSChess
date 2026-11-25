@@ -87,9 +87,9 @@ class NormalPolicy:
             score += max(threats, default=0)
         for box in battle.boxes:
             if (box.owner.team is not piece.team and box.owner.current_hp > 0
-                    and piece.position == box.next_cell()
+                    and piece.position == box.cell
                     and board.in_territory(piece.team, piece.position)):
-                score += box.damage + 10
+                score += box.damage
         return score
 
     @staticmethod
