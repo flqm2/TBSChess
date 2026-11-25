@@ -15,13 +15,14 @@ class EffectSheets:
         frames = columns * 2
         if name not in self.images:
             image = pico2d.load_image(str(self.directory / f"{name}.png"))
-            if image.w % columns or image.h % 2 or image.w // columns != image.h // 2:
-                raise ValueError(f"영웅 이펙트는 {columns}열 × 2행의 정사각형 프레임이 필요합니다: {name}")
+            aspect = 2 if name == "slayer_ground" else 1
+            if image.w % columns or image.h % 2 or image.h // 2 != image.w // columns * aspect:
+                raise ValueError(f"영웅 이펙트는 {columns}열 × 2행, 가로:세로 1:{aspect} 프레임이 필요합니다: {name}")
             self.images[name] = image
         image = self.images[name]
         frame = min(frames - 1, max(0, int(frame)))
         row, column = divmod(frame, columns)
-        size = image.w // columns
+        frame_width, frame_height = image.w // columns, image.h // 2
         previous_clip = pico2d.SDL_Rect()
         clipping = False
         if clip is not None:
@@ -35,8 +36,8 @@ class EffectSheets:
         if alpha != 255:
             pico2d.SDL_SetTextureAlphaMod(image.texture, alpha)
         try:
-            image.clip_composite_draw(column * size, image.h - (row + 1) * size,
-                                      size, size, angle, "h" if facing < 0 else "",
+            image.clip_composite_draw(column * frame_width, image.h - (row + 1) * frame_height,
+                                      frame_width, frame_height, angle, "h" if facing < 0 else "",
                                       x, y, width, height)
         finally:
             if alpha != 255:

@@ -32,6 +32,8 @@ class HeroEffects:
     arrow_interval = 0.075
     breath_step = 0.24
     breath_seconds = 0.5
+    slayer_windup = 0.2
+    slayer_afterglow = 0.55
     dragon_width, dragon_height = 300, 340
     dragon_mouth = (0.85, 0.36)
     breath_emitter = (0.03, 0.54)
@@ -92,7 +94,7 @@ class HeroEffects:
         if cast.role == "archer":
             return max(base, 8 / (14 * ATTACK_SPEED) + self.rain_seconds)
         if cast.role == "slayer":
-            return max(base, attack_impact_time("slayer", 2) + 0.8)
+            return max(base, attack_impact_time("slayer", 2) + self.slayer_afterglow)
         impacts = self.impacts()
         tail = self.breath_seconds if cast.role == "mage" else 0.3
         return max(base, max((time for time, _ in impacts), default=0) + tail)
@@ -166,19 +168,21 @@ class HeroEffects:
                                      facing=1 if cell[0] > center[0] else -1)
             return
         if cast.role == "slayer":
-            t = age - impact
-            if not 0 <= t < 0.8:
+            t = age - impact + self.slayer_windup
+            lifetime = self.slayer_windup + self.slayer_afterglow
+            if not 0 <= t < lifetime:
                 return
             boxes = tuple(cell_bounds(cell) for cell in cast.cells)
             left, right = min(b[0] for b in boxes), max(b[2] for b in boxes)
             bottom, top = min(b[1] for b in boxes), max(b[3] for b in boxes)
-            alpha = round(230 * min(1.0, (0.8 - t) / 0.2))
-            # 전체 2×4 범위의 중앙선을 위→아래로 벤다. 시트 위치를 높이거나
-            # 정사각형으로 확대하지 않고, 실제 공격 타일 안에서만 잘라 그린다.
+            alpha = round(230 * min(1.0, (lifetime - t) / 0.2))
+            fall = (top - bottom) * 0.08 * max(0, 1 - t / self.slayer_windup)
+            # 지정한 원본의 곡선 검기를 2×4 전체에 한 번에 표시한다.
+            # 준비 2프레임 뒤인 13번 타격 프레임에 시트의 최대 타격 장면을 맞춘다.
             for bounds in boxes:
-                self.sheets.draw("slayer_ground", min(5, int(t * 10)), (left + right) / 2,
-                                 (bottom + top) / 2, right - left, top - bottom,
-                                 alpha=alpha, clip=bounds)
+                self.sheets.draw("slayer_ground", min(5, int((t + 1e-8) * 10)), (left + right) / 2,
+                                 (bottom + top) / 2 + fall, right - left, top - bottom,
+                                 facing=cast.facing, alpha=alpha, clip=bounds)
             return
         if cast.role == "mage" and impact <= age < self.duration():
             groups = self.column_groups(cast)
