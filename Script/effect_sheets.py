@@ -1,5 +1,7 @@
 """영웅 이펙트 시트의 프레임 선택과 공통 텍스처 캐시."""
 
+from ctypes import byref
+
 from pico2d import pico2d
 
 
@@ -8,7 +10,7 @@ class EffectSheets:
         self.directory = directory
         self.images = {}
 
-    def draw(self, name, frame, x, y, width, height, *, facing=1, angle=0, alpha=255):
+    def draw(self, name, frame, x, y, width, height, *, facing=1, angle=0, alpha=255, clip=None):
         columns = 4 if name == "gambler_box" else 3
         frames = columns * 2
         if name not in self.images:
@@ -20,6 +22,16 @@ class EffectSheets:
         frame = min(frames - 1, max(0, int(frame)))
         row, column = divmod(frame, columns)
         size = image.w // columns
+        previous_clip = pico2d.SDL_Rect()
+        clipping = False
+        if clip is not None:
+            clipping = bool(pico2d.SDL_RenderIsClipEnabled(pico2d.renderer))
+            pico2d.SDL_RenderGetClipRect(pico2d.renderer, byref(previous_clip))
+            left, bottom, right, top = map(round, clip)
+            rectangle = pico2d.SDL_Rect(left, pico2d.canvas_height - top, right - left, top - bottom)
+            if clipping:
+                pico2d.SDL_IntersectRect(byref(previous_clip), byref(rectangle), byref(rectangle))
+            pico2d.SDL_RenderSetClipRect(pico2d.renderer, byref(rectangle))
         if alpha != 255:
             pico2d.SDL_SetTextureAlphaMod(image.texture, alpha)
         try:
@@ -29,3 +41,5 @@ class EffectSheets:
         finally:
             if alpha != 255:
                 pico2d.SDL_SetTextureAlphaMod(image.texture, 255)
+            if clip is not None:
+                pico2d.SDL_RenderSetClipRect(pico2d.renderer, byref(previous_clip) if clipping else None)

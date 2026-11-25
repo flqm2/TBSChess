@@ -1,7 +1,8 @@
 """영웅 스킬별 범위·타격 순서와 그린 이펙트 시트의 재생."""
 
 from dataclasses import dataclass
-from math import atan2, hypot
+from math import atan2, cos, hypot, sin
+from random import Random
 
 from character_animation import ATTACK_SPEED, attack_duration, attack_impact_time
 from effect_sheets import EffectSheets
@@ -16,15 +17,31 @@ class HeroCast:
     started: float
 
 
+@dataclass(frozen=True)
+class ArrowDrop:
+    cell: tuple[int, int]
+    started: float
+    x: float
+    y: float
+
+
 class HeroEffects:
     roles = {"slayer", "warrior", "archer", "mage"}
     rain_seconds = 3.0
-    arrow_cycle = 0.45
-    breath_step = 0.16
+    arrow_cycle = 0.24
+    arrow_interval = 0.075
+    breath_step = 0.24
+    breath_seconds = 0.5
+    dragon_width, dragon_height = 300, 340
+    dragon_mouth = (0.85, 0.36)
+    breath_emitter = (0.03, 0.54)
 
     def __init__(self, directory):
         self.sheets = EffectSheets(directory)
         self.cast: HeroCast | None = None
+        self.arrows: tuple[ArrowDrop, ...] = ()
+        # 전투의 카드·명중 추첨과 분리한 시각 효과 전용 난수다.
+        self.random = Random()
 
     def sync(self, battle, now):
         pending = battle.pending_skill
@@ -32,6 +49,16 @@ class HeroEffects:
         self.cast = (HeroCast(caster.character_id, caster.position, caster.facing, pending.cells, now)
                      if pending is not None and pending.hero_skill and caster.character_id in self.roles
                      else None)
+        self.arrows = ()
+        if self.cast is not None and self.cast.role == "archer":
+            drops = []
+            for cell in self.cast.cells:
+                start = self.random.uniform(0, self.arrow_interval / 2)
+                while start + self.arrow_cycle <= self.rain_seconds:
+                    drops.append(ArrowDrop(cell, start, self.random.uniform(0.22, 0.78),
+                                           self.random.uniform(0.2, 0.8)))
+                    start += self.arrow_interval
+            self.arrows = tuple(drops)
 
     @staticmethod
     def column_groups(cast):
@@ -45,8 +72,8 @@ class HeroEffects:
             return ()
         if cast.role == "archer":
             start = 8 / (14 * ATTACK_SPEED)
-            return tuple((start + (self.arrow_cycle / 2 - index * 0.05) % self.arrow_cycle, (cell,))
-                         for index, cell in enumerate(cast.cells))
+            return tuple((start + next(drop.started for drop in self.arrows if drop.cell == cell)
+                          + self.arrow_cycle / 2, (cell,)) for cell in cast.cells)
         impact = attack_impact_time(cast.role, 2)
         if cast.role == "warrior":
             center = (cast.origin[0] + 2 * cast.facing, cast.origin[1])
@@ -65,14 +92,25 @@ class HeroEffects:
         if cast.role == "archer":
             return max(base, 8 / (14 * ATTACK_SPEED) + self.rain_seconds)
         if cast.role == "slayer":
-            return max(base, attack_impact_time("slayer", 2) + 1.2)
+            return max(base, attack_impact_time("slayer", 2) + 0.8)
         impacts = self.impacts()
-        return max(base, max((time for time, _ in impacts), default=0) + 0.3)
+        tail = self.breath_seconds if cast.role == "mage" else 0.3
+        return max(base, max((time for time, _ in impacts), default=0) + tail)
 
     @staticmethod
     def anchor(cell, cell_bounds):
         left, bottom, right, top = cell_bounds(cell)
         return (left + right) / 2, bottom + 30, right - left, top - bottom
+
+    def dragon_position(self, cell_bounds):
+        x, foot, width, _ = self.anchor(self.cast.origin, cell_bounds)
+        return x - self.cast.facing * width * 0.75, foot + 109
+
+    def breath_origin(self, cell_bounds):
+        x, y = self.dragon_position(cell_bounds)
+        u, v = self.dragon_mouth
+        return (x + self.cast.facing * (u - 0.5) * self.dragon_width,
+                y + (0.5 - v) * self.dragon_height)
 
     def draw_behind(self, now, cell_bounds):
         cast = self.cast
@@ -82,11 +120,11 @@ class HeroEffects:
         reveal = 7 / (14 * ATTACK_SPEED)
         if not reveal <= age < self.duration():
             return
-        x, foot, width, _ = self.anchor(cast.origin, cell_bounds)
+        x, y = self.dragon_position(cell_bounds)
         frame = min(5, int((age - reveal) * 14 * ATTACK_SPEED))
         alpha = round(225 * min(1.0, max(0.0, (self.duration() - age) / 0.2)))
-        self.sheets.draw("mage_dragon", frame, x - cast.facing * width * 0.75,
-                         foot + 109, 300, 340, facing=cast.facing, alpha=alpha)
+        self.sheets.draw("mage_dragon", frame, x, y, self.dragon_width, self.dragon_height,
+                         facing=cast.facing, alpha=alpha)
 
     def draw(self, now, cell_bounds):
         cast = self.cast
@@ -97,11 +135,17 @@ class HeroEffects:
             start = 8 / (14 * ATTACK_SPEED)
             if age < start - 1e-8 or age >= start + self.rain_seconds - 1e-8:
                 return
-            for index, cell in enumerate(cast.cells):
-                frame = int(((age - start + index * 0.05) % self.arrow_cycle) / self.arrow_cycle * 6)
-                x, foot, width, height = self.anchor(cell, cell_bounds)
-                self.sheets.draw("archer_arrow", frame, x, foot + height * 0.68,
-                                 width * 0.9, height * 2.1)
+            for drop in self.arrows:
+                t = age - start - drop.started
+                if not 0 <= t < self.arrow_cycle:
+                    continue
+                frame = min(5, int(t / self.arrow_cycle * 6))
+                left, bottom, right, top = cell_bounds(drop.cell)
+                width, height = right - left, top - bottom
+                x, floor = left + drop.x * width, bottom + drop.y * height
+                sprite_height = height * 1.5
+                self.sheets.draw("archer_arrow", frame, x, floor + sprite_height * 0.36,
+                                 width * 0.58, sprite_height)
             return
         impact = attack_impact_time(cast.role, 2)
         if cast.role == "warrior":
@@ -123,28 +167,35 @@ class HeroEffects:
             return
         if cast.role == "slayer":
             t = age - impact
-            if not 0 <= t < 1.2:
+            if not 0 <= t < 0.8:
                 return
             boxes = tuple(cell_bounds(cell) for cell in cast.cells)
             left, right = min(b[0] for b in boxes), max(b[2] for b in boxes)
             bottom, top = min(b[1] for b in boxes), max(b[3] for b in boxes)
-            size = max(right - left + 60, (top - bottom) * 0.9)
-            alpha = round(255 * min(1.0, (1.2 - t) / 0.3))
-            self.sheets.draw("slayer_ground", min(5, int(t * 10)), (left + right) / 2,
-                             (bottom + top) / 2 + size * 0.28, size, size, facing=cast.facing, alpha=alpha)
+            alpha = round(230 * min(1.0, (0.8 - t) / 0.2))
+            # 전체 2×4 범위의 중앙선을 위→아래로 벤다. 시트 위치를 높이거나
+            # 정사각형으로 확대하지 않고, 실제 공격 타일 안에서만 잘라 그린다.
+            for bounds in boxes:
+                self.sheets.draw("slayer_ground", min(5, int(t * 10)), (left + right) / 2,
+                                 (bottom + top) / 2, right - left, top - bottom,
+                                 alpha=alpha, clip=bounds)
             return
         if cast.role == "mage" and impact <= age < self.duration():
             groups = self.column_groups(cast)
-            count = min(len(groups), 1 + int((age - impact) / self.breath_step))
-            if not count:
-                return
-            targets = tuple(self.anchor(cell, cell_bounds) for cell in groups[count - 1])
-            target_x = sum(p[0] for p in targets) / len(targets) + cast.facing * targets[0][2] * 0.4
+            index = min(len(groups) - 1, int((age - impact) / self.breath_step))
+            targets = tuple(self.anchor(cell, cell_bounds) for cell in groups[index])
+            target_x = sum(p[0] for p in targets) / len(targets) + cast.facing * targets[0][2] * 0.35
             target_y = sum(p[1] for p in targets) / len(targets)
-            x, foot, _, _ = self.anchor(cast.origin, cell_bounds)
-            origin_y = foot + 178
-            dx, dy = target_x - x, target_y - origin_y
+            origin_x, origin_y = self.breath_origin(cell_bounds)
+            dx, dy = target_x - origin_x, target_y - origin_y
+            # 시트의 좁은 발사구(가로 3%)를 용의 실제 입에 고정한다.
+            # 용이 쏘는 하나의 넓은 불길의 끝이 가까운 열부터 지면을 훑는다.
+            length = hypot(dx, dy) / 0.94
+            height = targets[0][3] * 3.6
+            angle = atan2(dy, dx)
+            u, v = self.breath_emitter
+            along, across = (0.5 - u) * length, (0.5 - v) * height
+            center_x = origin_x + along * cos(angle) + across * sin(angle)
+            center_y = origin_y + along * sin(angle) - across * cos(angle)
             frame = 5 if self.duration() - age < 0.15 else 2 + int((age - impact) * 12) % 3
-            self.sheets.draw("mage_breath", frame, (x + target_x) / 2,
-                             (origin_y + target_y) / 2, hypot(dx, dy) * 1.12,
-                             targets[0][3] * 3.2, angle=atan2(dy, dx))
+            self.sheets.draw("mage_breath", frame, center_x, center_y, length, height, angle=angle)
