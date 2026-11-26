@@ -39,6 +39,7 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
     if view.help_overlay is not None:
         if event.type == pico2d.SDL_KEYDOWN:
             if event.key == pico2d.SDLK_ESCAPE:
+                view.play_sound("ui_click")
                 view.help_overlay = None
             elif event.key == pico2d.SDLK_UP:
                 view.help_overlay.move_selection(-1)
@@ -49,6 +50,7 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
         if event.key == pico2d.SDLK_ESCAPE:
             return view.go_back()
         if event.key == pico2d.SDLK_RETURN and game.stage in (Stage.SELECTION, Stage.DEPLOYMENT):
+            view.play_sound("ui_click")
             game.confirm()
     elif event.type == pico2d.SDL_MOUSEMOTION:
         view.point_at(event.x, event.y)
@@ -82,8 +84,13 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
                 pico2d.delay(0.01)
     finally:
         if view is not None:
+            if getattr(pico2d, "audio_on", False):
+                pico2d.Mix_HaltChannel(-1)
             if isinstance(view, GameView):
+                if view.character_guide is not None:
+                    view.character_guide.sounds.close()
                 view.character_guide = None
+            view.sounds.close()
             # SDL 렌더러가 살아 있을 때 원본 이미지의 텍스처부터 해제한다.
             view.images.clear()
             view.character_animations.images.clear()

@@ -35,9 +35,11 @@ class GameView(BattleView):
 
     def go_back(self) -> bool:
         if self.controller.stage in (Stage.DIFFICULTY, Stage.GUIDE, Stage.SELECTION):
+            self.play_sound("ui_click")
             self.controller.back_to_menu()
             return True
         if self.controller.stage is Stage.DEPLOYMENT:
+            self.play_sound("ui_click")
             self.controller.back_to_selection()
             return True
         return False
@@ -57,6 +59,12 @@ class GameView(BattleView):
     def hit(cls, bounds, x, screen_y):
         left, bottom, right, top = bounds
         return left <= x <= right and bottom <= cls.height - 1 - screen_y <= top
+
+    def button_hit(self, bounds, x, screen_y):
+        if not self.hit(bounds, x, screen_y):
+            return False
+        self.play_sound("ui_click")
+        return True
 
     @property
     def ai_turn(self) -> bool:
@@ -82,19 +90,19 @@ class GameView(BattleView):
     def click(self, x, screen_y) -> None:
         controller = self.controller
         if controller.stage is Stage.MENU:
-            if self.hit(self.menu_button_bounds(0), x, screen_y):
+            if self.button_hit(self.menu_button_bounds(0), x, screen_y):
                 controller.open_difficulty()
-            elif self.hit(self.menu_button_bounds(1), x, screen_y):
+            elif self.button_hit(self.menu_button_bounds(1), x, screen_y):
                 controller.open_guide()
             return
         if controller.stage is Stage.DIFFICULTY:
-            if self.hit(self.menu_button_bounds(1), x, screen_y):
+            if self.button_hit(self.menu_button_bounds(1), x, screen_y):
                 controller.choose_difficulty("normal")
-            elif self.hit(self.difficulty_back_button, x, screen_y):
+            elif self.button_hit(self.difficulty_back_button, x, screen_y):
                 controller.back_to_menu()
             return
         if controller.stage is Stage.GUIDE:
-            if self.hit(CharacterGuideView.back_button, x, screen_y):
+            if self.button_hit(CharacterGuideView.back_button, x, screen_y):
                 controller.back_to_menu()
             else:
                 self.guide.click(x, screen_y)
@@ -104,18 +112,18 @@ class GameView(BattleView):
             if self.combat_animating(battle) or self.initiative_revealing(battle):
                 return
             if self.help_overlay is not None:
-                if self.hit(self.help_overlay.close_button, x, screen_y):
+                if self.button_hit(self.help_overlay.close_button, x, screen_y):
                     self.help_overlay = None
                 else:
                     self.help_overlay.select_at(x, self.height - 1 - screen_y)
                 return
-            if self.hit(self.help_button, x, screen_y):
+            if self.button_hit(self.help_button, x, screen_y):
                 self.help_overlay = BattleHelp(battle.board, battle.current, self.width, self.height)
                 self.hover = None
                 self.passive_hovered = False
                 return
             if battle.is_over:
-                if self.hit(self.restart_button, x, screen_y) and controller.restart():
+                if self.button_hit(self.restart_button, x, screen_y) and controller.restart():
                     self.game = None
                     self.hover = None
                     self.passive_hovered = False
@@ -127,7 +135,7 @@ class GameView(BattleView):
                 if self.controller.ai is not None and battle.revival_pending.team is Team.RED:
                     return
                 for slot, suit in enumerate(Suit):
-                    if self.hit(self.revival_card_bounds(slot), x, screen_y):
+                    if self.button_hit(self.revival_card_bounds(slot), x, screen_y):
                         battle.choose_revival_card(suit)
                         break
                 return
@@ -137,12 +145,12 @@ class GameView(BattleView):
                 return
             cell = self.cell_at_pixel(x, screen_y)
             if battle.action_mode is None:
-                if self.hit(self.attack_button, x, screen_y):
+                if self.button_hit(self.attack_button, x, screen_y):
                     battle.open_attack()
-                elif self.hit(self.move_button, x, screen_y):
+                elif self.button_hit(self.move_button, x, screen_y):
                     battle.open_movement()
                 return
-            if self.hit(self.action_back_button, x, screen_y):
+            if self.button_hit(self.action_back_button, x, screen_y):
                 battle.back_to_actions()
                 return
             if battle.action_mode is ActionMode.ATTACK:
@@ -150,41 +158,44 @@ class GameView(BattleView):
                     battle.choose_card_target(cell)
                     return
                 for slot in range(len(battle.skills)):
-                    if self.hit(self.skill_bounds(slot), x, screen_y):
+                    if self.button_hit(self.skill_bounds(slot), x, screen_y):
                         battle.click_skill(slot)
                         return
             if battle.move_preview and cell is not None:
                 battle.try_move(cell)
             return
         if controller.stage is Stage.SELECTION:
-            if self.hit(self.menu_back_button, x, screen_y):
+            if self.button_hit(self.menu_back_button, x, screen_y):
                 controller.back_to_menu()
                 return
-            if self.hit(self.roster_confirm_button, x, screen_y):
+            if self.button_hit(self.roster_confirm_button, x, screen_y):
                 controller.confirm()
                 return
             for index, character in enumerate(CHARACTERS):
-                if self.hit(self.character_bounds(index), x, screen_y):
+                if self.button_hit(self.character_bounds(index), x, screen_y):
                     controller.select_character(character.identifier)
                     self._selection_started.pop(character.identifier, None)
                     break
             return
-        if self.hit(self.deployment_confirm_button, x, screen_y):
+        if self.button_hit(self.deployment_confirm_button, x, screen_y):
             controller.confirm()
             return
-        if self.hit(self.back_button, x, screen_y):
+        if self.button_hit(self.back_button, x, screen_y):
             controller.back_to_selection()
             return
         for index in range(4):
-            if self.hit(self.deployment_slot_bounds(index), x, screen_y):
+            if self.button_hit(self.deployment_slot_bounds(index), x, screen_y):
                 controller.select_slot(index)
                 return
         cell = self.cell_at_pixel(x, screen_y)
         occupant = controller.deployment.board.piece_at(cell) if cell is not None else None
         if occupant is not None and occupant.team is Team.BLUE:
             controller.select_slot(int(occupant.identifier[1:]) - 1)
+            self.play_sound("ui_click")
         else:
             controller.place(cell)
+            if not controller.failed:
+                self.play_sound("move")
 
     def draw(self) -> None:
         if self.controller.stage in (Stage.MENU, Stage.DIFFICULTY):

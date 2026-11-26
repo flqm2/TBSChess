@@ -107,6 +107,7 @@ class AnimationTestView(BattleView):
         for index, character in enumerate(CHARACTERS):
             left, bottom, right, top = self.button_bounds(index, 934, 1016)
             if left <= x <= right and bottom <= y <= top:
+                self.play_sound("ui_click")
                 self.selected = character
                 self.reset()
                 return
@@ -115,6 +116,7 @@ class AnimationTestView(BattleView):
             for index, suit in enumerate(Suit):
                 left, bottom, right, top = self.suit_bounds(index)
                 if left <= x <= right and bottom <= y <= top:
+                    self.play_sound("ui_click")
                     self.test_suit = suit
                     self.reset()
                     return
@@ -124,6 +126,7 @@ class AnimationTestView(BattleView):
         for index, action in enumerate(actions):
             left, bottom, right, top = self.button_bounds(index, 70, 153, len(self.controls))
             if left <= x <= right and bottom <= y <= top:
+                self.play_sound("ui_click")
                 action()
                 return
 

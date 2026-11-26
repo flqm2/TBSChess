@@ -62,11 +62,13 @@ class CharacterGuideView(AnimationTestView):
         for bounds, hero in ((self.normal_button, False), (self.hero_button, True)):
             left, bottom, right, top = bounds
             if left <= x <= right and bottom <= self.height - 1 - screen_y <= top:
+                self.play_sound("ui_click")
                 self.reset(hero=hero)
                 return
         for slot in range(3):
             left, bottom, right, top = self.ability_bounds(slot)
             if left <= x <= right and bottom <= self.height - 1 - screen_y <= top:
+                self.play_sound("ui_click")
                 self.play_skill(slot)
                 return
         super().click(x, screen_y)

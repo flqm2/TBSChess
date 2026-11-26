@@ -23,6 +23,7 @@ from passives import DESCRIPTIONS
 from piece import Job, Piece, Team
 from portraits import damage_tint, load_grayscale_portrait, load_portrait
 from prototype import ActionMode, Prototype
+from sound_effects import SoundEffects
 from skills import Effect
 from warrior_aura import WarriorAura
 
@@ -104,6 +105,7 @@ class BattleView:
         self.attack_effects = AttackEffects(self.resource_dir / "Effects")
         self.hero_effects = HeroEffects(self.resource_dir / "Effects" / "Hero")
         self.box_effects = BoxEffects(self.hero_effects.sheets)
+        self.sounds = SoundEffects(self.resource_dir / "Sounds")
         self.assassin_marks = AssassinMarks(self.resource_dir / "Effects" / "AssassinMark")
         self.warrior_aura = WarriorAura(self.resource_dir / "Effects" / "warrior_aura.png")
         self.death_presentation = DeathPresentation()
@@ -135,6 +137,11 @@ class BattleView:
         self._stack_started = 0.0
         self._shown_stun_skips = ()
         self._stun_visible_until = {}
+
+    def play_sound(self, name):
+        sounds = getattr(self, "sounds", None)
+        if sounds is not None:
+            sounds.play(name)
 
     def point_at(self, x: int, screen_y: int) -> None:
         self.hover = self.cell_at_pixel(x, screen_y)
@@ -182,6 +189,9 @@ class BattleView:
         self.character_animations.sync(battle, now)
         self.death_presentation.sync(battle, now, CLIPS)
         self.box_effects.sync(battle, now)
+        sounds = getattr(self, "sounds", None)
+        if sounds is not None:
+            sounds.sync(battle)
         self.arena.sync(battle, real_now, ready=battle.pending_skill is None and not self._showing_impact(now))
         return now
 
