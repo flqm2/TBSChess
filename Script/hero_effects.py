@@ -27,7 +27,8 @@ class ArrowDrop:
 
 class HeroEffects:
     roles = {"slayer", "warrior", "archer", "mage"}
-    rain_seconds = 3.0
+    # 준비 모션과 낙하를 합친 전체 시전 시간이다.
+    rain_seconds = 2.0
     arrow_cycle = 0.24
     arrow_interval = 0.075
     breath_step = 0.24
@@ -56,7 +57,7 @@ class HeroEffects:
             drops = []
             for cell in self.cast.cells:
                 start = self.random.uniform(0, self.arrow_interval / 2)
-                while start + self.arrow_cycle <= self.rain_seconds:
+                while start + self.arrow_cycle <= self.rain_seconds - 8 / (14 * ATTACK_SPEED):
                     drops.append(ArrowDrop(cell, start, self.random.uniform(0.22, 0.78),
                                            self.random.uniform(0.2, 0.8)))
                     start += self.arrow_interval
@@ -92,7 +93,7 @@ class HeroEffects:
             return 0.0
         base = attack_duration(cast.role, 2)
         if cast.role == "archer":
-            return max(base, 8 / (14 * ATTACK_SPEED) + self.rain_seconds)
+            return max(base, self.rain_seconds)
         if cast.role == "slayer":
             return max(base, attack_impact_time("slayer", 2) + self.slayer_afterglow)
         impacts = self.impacts()
@@ -135,7 +136,7 @@ class HeroEffects:
         age = now - cast.started
         if cast.role == "archer":
             start = 8 / (14 * ATTACK_SPEED)
-            if age < start - 1e-8 or age >= start + self.rain_seconds - 1e-8:
+            if age < start - 1e-8 or age >= self.rain_seconds - 1e-8:
                 return
             for drop in self.arrows:
                 t = age - start - drop.started
