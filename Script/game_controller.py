@@ -7,6 +7,7 @@ from deployment import Deployment
 from piece import Piece
 from prototype import Prototype
 from roster import RosterSelection
+from tutorial import Tutorial
 
 
 class Stage(Enum):
@@ -27,6 +28,20 @@ class GameController:
         self.battle: Prototype | None = None
         self.message = "난이도를 선택하거나 기물의 능력을 확인하세요."
         self.failed = False
+        self.tutorial: Tutorial | None = None
+
+    def start_tutorial(self) -> None:
+        if self.stage is not Stage.MENU:
+            return
+        self.roster = RosterSelection()
+        self.deployment = self.battle = None
+        self.tutorial = Tutorial()
+        self.stage = Stage.SELECTION
+        self.message = "튜토리얼 · 함께할 캐릭터 4기를 선택하세요."
+        self.failed = False
+
+    def finish_tutorial(self) -> None:
+        self.__init__(red_ai=self.ai is not None)
 
     def open_difficulty(self) -> None:
         if self.stage is Stage.MENU:
@@ -46,6 +61,9 @@ class GameController:
             self.stage = Stage.GUIDE
 
     def back_to_menu(self) -> None:
+        if self.tutorial is not None:
+            self.finish_tutorial()
+            return
         if self.stage in (Stage.DIFFICULTY, Stage.GUIDE, Stage.SELECTION):
             self.stage = Stage.MENU
             self.message = "난이도를 선택하거나 기물의 능력을 확인하세요."
@@ -64,6 +82,8 @@ class GameController:
         self.failed = False
 
     def confirm(self) -> None:
+        if self.tutorial is not None and self.tutorial.modal:
+            return
         if self.stage is Stage.SELECTION:
             if not self.roster.ready:
                 self.message, self.failed = "캐릭터 4기를 모두 선택하세요.", True
@@ -71,6 +91,8 @@ class GameController:
             self.deployment = Deployment(self.roster.selected)
             self.stage = Stage.DEPLOYMENT
             self.message = "청1 기물을 배치할 왼쪽 진영의 빈 칸을 클릭하세요."
+            if self.tutorial is not None:
+                self.tutorial.explain_ui(self.roster.selected)
         elif self.stage is Stage.DEPLOYMENT:
             if not self.deployment.ready:
                 self.message, self.failed = "선택한 4기를 모두 배치해야 시작할 수 있습니다.", True
@@ -79,7 +101,8 @@ class GameController:
         self.failed = False
 
     def start_battle(self, pieces: tuple[Piece, ...]) -> None:
-        self.battle = Prototype(pieces, animate_skills=True)
+        self.battle = (self.tutorial.begin(pieces) if self.tutorial is not None
+                       else Prototype(pieces, animate_skills=True))
         self.stage = Stage.MOVEMENT
 
     def restart(self) -> bool:
@@ -96,6 +119,8 @@ class GameController:
             self.deployment = None
             self.message = "편성을 수정할 수 있습니다. 배치 위치는 다시 지정하세요."
             self.failed = False
+            if self.tutorial is not None:
+                self.tutorial = Tutorial()
 
     def select_slot(self, index: int) -> None:
         if self.stage is not Stage.DEPLOYMENT:
@@ -109,7 +134,7 @@ class GameController:
         self.failed = False
 
     def place(self, cell: tuple[int, int] | None) -> None:
-        if self.stage is not Stage.DEPLOYMENT:
+        if self.stage is not Stage.DEPLOYMENT or (self.tutorial is not None and self.tutorial.modal):
             return
         try:
             self.deployment.place(cell)
