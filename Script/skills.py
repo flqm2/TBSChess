@@ -63,17 +63,17 @@ def pattern(*rows: tuple[int, ...]) -> tuple[Cell, ...]:
     return tuple((distance, row) for row, *distances in rows for distance in distances)
 
 
-SWING = Skill("휘두르기", 25, pattern((-1, 1), (0, 1), (1, 1)))
-THRUST = Skill("찌르기", 20, pattern((0, 1, 2)))
-CRUSH = Skill("내려치기", 15, pattern((0, 1, 2), (1, 1, 2)))
-SWEEP = Skill("쓸어담기", 10, pattern((-1, 2), (0, 2), (1, 2)), Effect.PULL)
+SWING = Skill("휘두르기", 35, pattern((-1, 1), (0, 1), (1, 1)))
+THRUST = Skill("찌르기", 30, pattern((0, 1, 2)))
+CRUSH = Skill("내려치기", 25, pattern((0, 1, 2), (1, 1, 2)))
+SWEEP = Skill("쓸어담기", 20, pattern((-1, 2), (0, 2), (1, 2)), Effect.PULL)
 # 원거리 도식의 형태를 유지하고 Q05의 빈칸 2칸 기준에 맞춰 한 칸 당겼다.
-BACKSHOT = Skill("백샷", 25, pattern((-1, 4), (0, 5), (1, 4)), Effect.RETREAT)
-MULTISHOT = Skill("멀티샷", 30, pattern((-1, 5), (0, 5), (1, 5)))
-LIGHTNING = Skill("라이트닝", 10, pattern((-1, 4), (0, 3, 5), (1, 4)), Effect.STUN)
-FIREBALL = Skill("파이어볼", 25, pattern((0, 4, 5), (1, 4, 5)))
-ASSASSIN_STRIKE = Skill("암격", 10, pattern((0, 4)), Effect.MARK)
-ASSASSIN_FLURRY = Skill("난도", 10, (), Effect.RANDOM_MARK)
+BACKSHOT = Skill("백샷", 35, pattern((-1, 4), (0, 5), (1, 4)), Effect.RETREAT)
+MULTISHOT = Skill("멀티샷", 40, pattern((-1, 5), (0, 5), (1, 5)))
+LIGHTNING = Skill("라이트닝", 20, pattern((-1, 4), (0, 3, 5), (1, 4)), Effect.STUN)
+FIREBALL = Skill("파이어볼", 35, pattern((0, 4, 5), (1, 4, 5)))
+ASSASSIN_STRIKE = Skill("암격", 20, pattern((0, 4)), Effect.MARK)
+ASSASSIN_FLURRY = Skill("난도", 20, (), Effect.RANDOM_MARK)
 
 
 # 일반형과 영웅형은 버튼 순서를 공유한다. 마지막 버튼은 영웅 스킬이다.
@@ -81,34 +81,34 @@ SKILLS = {
     "slayer": (
         (SWING, THRUST),
         (
-            Skill("휘두르기", 35, pattern((-1, 1), (0, 1, 2), (1, 1, 2), (2, 1))),
-            Skill("찌르기", 30, pattern((-1, 1), (0, 1, 2, 3), (1, 1))),
+            Skill("휘두르기", 45, pattern((-1, 1), (0, 1, 2), (1, 1, 2), (2, 1))),
+            Skill("찌르기", 40, pattern((-1, 1), (0, 1, 2, 3), (1, 1))),
         ),
-        Skill("대검격", 50, pattern((-1, 2, 3), (0, 2, 3), (1, 2, 3), (2, 2, 3))),
+        Skill("대검격", 60, pattern((-1, 2, 3), (0, 2, 3), (1, 2, 3), (2, 2, 3))),
     ),
     "warrior": (
         (CRUSH, SWEEP),
         (
-            Skill("내려치기", 25, pattern((-1, 3), (0, 2, 3), (1, 2, 3), (2, 3))),
-            Skill("쓸어담기", 20, pattern((-1, 2), (0, 3), (1, 3), (2, 2)), Effect.PULL),
+            Skill("내려치기", 35, pattern((-1, 3), (0, 2, 3), (1, 2, 3), (2, 3))),
+            Skill("쓸어담기", 30, pattern((-1, 2), (0, 3), (1, 3), (2, 2)), Effect.PULL),
         ),
-        Skill("파쇄 일격", 50, pattern((-1, 1, 3), (0, 2), (1, 1, 3)), Effect.STUN),
+        Skill("파쇄 일격", 60, pattern((-1, 1, 3), (0, 2), (1, 1, 3)), Effect.STUN),
     ),
     "archer": (
         (BACKSHOT, MULTISHOT),
         (
-            Skill("백샷", 35, pattern((-1, 4), (0, 4, 5), (1, 4, 5), (2, 4)), Effect.RETREAT),
-            Skill("멀티샷", 40, pattern((-1, 5), (0, 3, 5), (1, 3, 5), (2, 5))),
+            Skill("백샷", 45, pattern((-1, 4), (0, 4, 5), (1, 4, 5), (2, 4)), Effect.RETREAT),
+            Skill("멀티샷", 50, pattern((-1, 5), (0, 3, 5), (1, 3, 5), (2, 5))),
         ),
-        Skill("화살비", 60, pattern((-1, 4, 6), (0, 5), (1, 4, 6), (2, 5))),
+        Skill("화살비", 70, pattern((-1, 4, 6), (0, 5), (1, 4, 6), (2, 5))),
     ),
     "mage": (
         (LIGHTNING, FIREBALL),
         (
-            Skill("라이트닝", 20, pattern((-1, 3, 4, 5), (0, 3, 5), (1, 3, 4, 5)), Effect.STUN),
-            Skill("파이어볼", 35, pattern((-1, 4), (0, 3, 4, 5), (1, 4), (2, 4))),
+            Skill("라이트닝", 30, pattern((-1, 3, 4, 5), (0, 3, 5), (1, 3, 4, 5)), Effect.STUN),
+            Skill("파이어볼", 45, pattern((-1, 4), (0, 3, 4, 5), (1, 4), (2, 4))),
         ),
-        Skill("드래곤 브래스", 50, pattern((0, 3, 4, 5, 6), (1, 3, 4, 5, 6))),
+        Skill("드래곤 브래스", 60, pattern((0, 3, 4, 5, 6), (1, 3, 4, 5, 6))),
     ),
     "assassin": (
         (ASSASSIN_STRIKE, ASSASSIN_FLURRY),

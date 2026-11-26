@@ -48,15 +48,15 @@ THROW = "카드 던지기"
 CARD_SKILLS = {
     Suit.HEART: (
         Skill(THROW, 0, Job.JOKER.directions, Effect.HEAL_ALLIES),
-        Skill(THROW, 40, Job.JOKER.directions, Effect.HEAL_STRIKE),
+        Skill(THROW, 50, Job.JOKER.directions, Effect.HEAL_STRIKE),
     ),
     Suit.CLUB: (Skill(THROW, 0, (), Effect.SWAP), Skill(THROW, 0, (), Effect.TELEPORT)),
-    Suit.SPADE: (Skill(THROW, 25, pattern((0, 2, 4))), Skill(THROW, 35, pattern((0, 2, 4)))),
+    Suit.SPADE: (Skill(THROW, 35, pattern((0, 2, 4))), Skill(THROW, 45, pattern((0, 2, 4)))),
     Suit.DIAMOND: (
-        Skill(THROW, 20, pattern((0, 4)), Effect.STUN),
         Skill(THROW, 30, pattern((0, 4)), Effect.STUN),
+        Skill(THROW, 40, pattern((0, 4)), Effect.STUN),
     ),
 }
 REDRAW = Skill("카드 뽑기", 0, ((0, 0),), Effect.REDRAW)
-MAGIC_BOX = Skill("마법사의 상자", 20, (), Effect.MAGIC_BOX)
+MAGIC_BOX = Skill("마법사의 상자", 30, (), Effect.MAGIC_BOX)
 TARGETED_EFFECTS = (Effect.SWAP, Effect.TELEPORT)
