@@ -29,7 +29,7 @@ class Tutorial:
 
     def explain_ui(self, selected):
         deployment = Deployment(selected)
-        deployment.positions[:] = [(0, 0), (1, 1), (2, 2), (3, 3)]
+        deployment.positions[:] = [(0, 0), (1, 2), (2, 0), (3, 2)]
         self.preview = Prototype((*deployment.players, *deployment.enemies))
         self.preview.opening_initiative = None
         self.focus(self.preview, next(p for p in self.preview.board.pieces if p.team is Team.BLUE))
@@ -39,11 +39,15 @@ class Tutorial:
     def focus(battle, piece):
         """연습 단계의 주인공만 바꾼다. 일반 경기의 턴 규칙에는 관여하지 않는다."""
         round_number = battle.turns.round
-        battle.turns = TurnManager((piece, *(p for p in battle.board.pieces if p is not piece)))
+        order = battle.turns.order
+        index = order.index(piece)
+        battle.turns = TurnManager((*order[index:], *order[:index]))
         battle.turns.round = round_number
         battle.action_mode = None
         battle.selected_skill = None
         battle._draw_turn_card()
+        battle.message = f"{piece.identifier} {piece.name} 차례. 안내된 행동을 따라 하세요."
+        battle.failed = False
 
     def begin(self, pieces):
         self.battle = battle = Prototype(pieces, animate_skills=True)

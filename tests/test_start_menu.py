@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from itertools import permutations
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -16,7 +17,10 @@ from character_guide import CharacterGuideView
 from game_controller import GameController, Stage
 from game_view import GameView
 from main import handle_event
+from initiative import InitiativeRoll
+from piece import Team
 from pico2d import pico2d
+from tutorial_view import TutorialOverlay
 
 
 def click_center(view, bounds):
@@ -51,11 +55,63 @@ class StartMenuTests(unittest.TestCase):
         self.assertIsNone(self.game.battle)
         self.assertIsNotNone(self.game.ai)
 
-    def test_tutorial_and_enter_do_not_bypass_menu(self):
+    def test_tutorial_starts_selection_and_enter_requires_four_pieces(self):
         click_center(self.view, self.view.menu_button_bounds(2))
         self.key(pico2d.SDLK_RETURN)
-        self.assertEqual(self.game.stage, Stage.MENU)
+        self.assertEqual(self.game.stage, Stage.SELECTION)
+        self.assertEqual(self.game.tutorial.step, "selection")
+        self.assertIsNone(self.game.deployment)
         self.assertFalse(self.game.choose_difficulty("normal"))
+
+    def test_tutorial_ui_tour_blocks_deployment_and_keyboard_shortcuts(self):
+        self.game.start_tutorial()
+        for character in CHARACTERS[:4]:
+            self.game.select_character(character.identifier)
+        self.game.confirm()
+        for index in range(6):
+            self.assertEqual(self.game.tutorial.tour_index, index)
+            self.key(pico2d.SDLK_RETURN)
+            self.game.place((0, 0))
+            self.assertEqual(self.game.stage, Stage.DEPLOYMENT)
+            self.assertEqual(self.game.deployment.positions, [None] * 4)
+            click_center(self.view, TutorialOverlay.next_button)
+        self.assertEqual(self.game.tutorial.step, "deployment")
+        self.assertIsNone(self.game.tutorial.preview)
+
+    def test_tutorial_auto_starts_after_four_placements_and_limits_actions(self):
+        self.game.start_tutorial()
+        for character in CHARACTERS[:4]:
+            self.game.select_character(character.identifier)
+        self.game.confirm()
+        for _ in range(6):
+            click_center(self.view, TutorialOverlay.next_button)
+        for cell in ((0, 0), (1, 1), (2, 2), (3, 3)):
+            x, y = self.view.cell_center(cell)
+            self.view.click(x, self.view.height - 1 - y)
+        self.assertEqual(self.game.stage, Stage.MOVEMENT)
+        self.assertEqual(self.game.tutorial.step, "move_intro")
+        click_center(self.view, TutorialOverlay.next_button)
+        self.view.combat_animating = Mock(return_value=False)
+        self.view.initiative_revealing = Mock(return_value=False)
+        self.view.card_revealing = Mock(return_value=False)
+        self.view.action_panel_progress = Mock(return_value=1)
+        self.view.update_combat = Mock()
+        self.view.help_button = (1829, 22, 1891, 80)
+        click_center(self.view, self.view.attack_button)
+        self.assertIsNone(self.game.battle.action_mode)
+        click_center(self.view, self.view.move_button)
+        x, y = self.view.cell_center(self.game.battle.legal_moves[0])
+        self.view.click(x, self.view.height - 1 - y)
+        self.view.update()
+        self.assertEqual(self.game.tutorial.step, "attack_intro")
+        click_center(self.view, TutorialOverlay.next_button)
+        click_center(self.view, self.view.attack_button)
+        click_center(self.view, self.view.skill_bounds(1))
+        self.assertIsNone(self.game.battle.selected_skill)
+        self.assertFalse(self.view.ai_turn)
+        self.assertTrue(self.key(pico2d.SDLK_ESCAPE))
+        self.assertEqual(self.game.stage, Stage.MENU)
+        self.assertIsNone(self.game.tutorial)
 
     def test_guide_and_difficulty_return_without_exiting(self):
         for index, stage in ((0, Stage.DIFFICULTY), (1, Stage.GUIDE)):
@@ -101,6 +157,74 @@ class StartMenuTests(unittest.TestCase):
         self.assertTrue(self.game.restart())
         self.assertEqual(self.game.stage, Stage.SELECTION)
         self.assertEqual(self.game.roster.selected, ())
+
+
+class TutorialFlowTests(unittest.TestCase):
+    @staticmethod
+    def cast(battle, slot):
+        battle.open_attack()
+        battle.click_skill(slot)
+        battle.click_skill(slot)
+        assert battle.pending_skill is not None
+        battle.apply_pending_impact()
+        battle.resolve_pending_skill()
+
+    def test_every_ordered_roster_wins_with_either_final_initiative(self):
+        for first in Team:
+            roll = InitiativeRoll(((6, 1) if first is Team.BLUE else (1, 6),))
+            with patch("final_battle.roll_initiative", return_value=roll):
+                for roster in permutations(CHARACTERS, 4):
+                    with self.subTest(first=first, roster=tuple(c.identifier for c in roster)):
+                        game = GameController()
+                        game.start_tutorial()
+                        tutorial = game.tutorial
+                        for character in roster:
+                            game.select_character(character.identifier)
+                        game.confirm()
+                        for _ in range(6):
+                            tutorial.advance()
+                        for cell in ((0, 0), (1, 1), (2, 2), (3, 3)):
+                            game.place(cell)
+                        game.confirm()
+                        battle = game.battle
+                        tutorial.advance()
+                        self.assertTrue(battle.try_move(battle.legal_moves[0]))
+                        tutorial.observe(busy=False)
+                        self.assertEqual(tutorial.step, "attack_intro")
+                        tutorial.advance()
+                        self.cast(battle, 0)
+                        tutorial.observe(busy=False)
+                        self.assertEqual(tutorial.step, "kill_intro")
+                        tutorial.advance()
+                        tutorial.observe(busy=True)
+                        self.assertEqual(tutorial.step, "hero_wait")
+                        tutorial.observe(busy=False)
+                        self.assertTrue(tutorial.actor.hero)
+                        self.assertEqual(len([p for p in battle.board.living_pieces if p.team is Team.BLUE]), 1)
+                        tutorial.advance()
+                        self.cast(battle, 2)
+                        self.assertTrue(battle.final_opening_pending)
+                        self.assertEqual(len(battle.board.living_pieces), 2)
+                        tutorial.observe(busy=True)
+                        self.assertEqual(tutorial.step, "hero")
+                        battle.complete_final_opening()
+                        self.assertIs(battle.current.team, first)
+                        tutorial.observe(busy=False)
+                        self.assertEqual(tutorial.step, "final_intro")
+                        tutorial.advance()
+                        if first is Team.RED:
+                            self.assertEqual(tutorial.step, "final_reply")
+                            battle.resolve_pending_skill()
+                            tutorial.observe(busy=False)
+                        self.assertEqual(tutorial.step, "final")
+                        self.assertIs(battle.current, tutorial.actor)
+                        self.cast(battle, 0)
+                        tutorial.observe(busy=False)
+                        self.assertIs(battle.winner, Team.BLUE)
+                        self.assertEqual(tutorial.step, "complete")
+                        game.finish_tutorial()
+                        self.assertEqual(game.stage, Stage.MENU)
+                        self.assertIsNone(game.tutorial)
 
 
 class CharacterGuideTests(unittest.TestCase):

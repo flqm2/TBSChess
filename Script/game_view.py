@@ -10,6 +10,7 @@ from character_guide import CharacterGuideView
 from game_controller import GameController, Stage
 from piece import Team
 from prototype import ActionMode, Prototype
+from tutorial_view import TutorialOverlay
 
 
 class GameView(BattleView):
@@ -34,6 +35,11 @@ class GameView(BattleView):
         return left, 350, left + 460, 650
 
     def go_back(self) -> bool:
+        if self.controller.tutorial is not None:
+            self.play_sound("ui_click")
+            self.controller.finish_tutorial()
+            TutorialOverlay.reset_view(self)
+            return True
         if self.controller.stage in (Stage.DIFFICULTY, Stage.GUIDE, Stage.SELECTION):
             self.play_sound("ui_click")
             self.controller.back_to_menu()
@@ -68,11 +74,16 @@ class GameView(BattleView):
 
     @property
     def ai_turn(self) -> bool:
+        if self.controller.tutorial is not None:
+            return False
         ai, battle = self.controller.ai, self.controller.battle
         return ai is not None and battle is not None and ai.owns_turn(battle)
 
     def update(self) -> None:
         if self.help_overlay is not None:
+            return
+        tutorial = self.controller.tutorial
+        if tutorial is not None and tutorial.modal:
             return
         if self.controller.stage is Stage.GUIDE:
             self.guide.update()
@@ -80,7 +91,11 @@ class GameView(BattleView):
         if self.controller.stage is Stage.MOVEMENT:
             battle = self.controller.battle
             self.update_combat(battle)
-            if self.combat_animating(battle) or self.initiative_revealing(battle) or self.card_revealing(battle):
+            busy = self.combat_animating(battle) or self.initiative_revealing(battle) or self.card_revealing(battle)
+            if tutorial is not None:
+                tutorial.observe(busy=busy)
+                return
+            if busy:
                 return
             if battle.redraw_pending and not battle.card_target_pending:
                 battle.resolve_redraw()
@@ -89,11 +104,17 @@ class GameView(BattleView):
 
     def click(self, x, screen_y) -> None:
         controller = self.controller
+        tutorial = controller.tutorial
+        if tutorial is not None and self.help_overlay is None:
+            if TutorialOverlay.click(self, tutorial, x, screen_y):
+                return
         if controller.stage is Stage.MENU:
             if self.button_hit(self.menu_button_bounds(0), x, screen_y):
                 controller.open_difficulty()
             elif self.button_hit(self.menu_button_bounds(1), x, screen_y):
                 controller.open_guide()
+            elif self.button_hit(self.menu_button_bounds(2), x, screen_y):
+                controller.start_tutorial()
             return
         if controller.stage is Stage.DIFFICULTY:
             if self.button_hit(self.menu_button_bounds(1), x, screen_y):
@@ -122,6 +143,8 @@ class GameView(BattleView):
                 self.hover = None
                 self.passive_hovered = False
                 return
+            if tutorial is not None and not tutorial.practice:
+                return
             if battle.is_over:
                 if self.button_hit(self.restart_button, x, screen_y) and controller.restart():
                     self.game = None
@@ -145,9 +168,9 @@ class GameView(BattleView):
                 return
             cell = self.cell_at_pixel(x, screen_y)
             if battle.action_mode is None:
-                if self.button_hit(self.attack_button, x, screen_y):
+                if (tutorial is None or tutorial.step != "move") and self.button_hit(self.attack_button, x, screen_y):
                     battle.open_attack()
-                elif self.button_hit(self.move_button, x, screen_y):
+                elif (tutorial is None or tutorial.step == "move") and self.button_hit(self.move_button, x, screen_y):
                     battle.open_movement()
                 return
             if self.button_hit(self.action_back_button, x, screen_y):
@@ -158,7 +181,7 @@ class GameView(BattleView):
                     battle.choose_card_target(cell)
                     return
                 for slot in range(len(battle.skills)):
-                    if self.button_hit(self.skill_bounds(slot), x, screen_y):
+                    if (tutorial is None or tutorial.allowed_skill(slot)) and self.button_hit(self.skill_bounds(slot), x, screen_y):
                         battle.click_skill(slot)
                         return
             if battle.move_preview and cell is not None:
@@ -196,8 +219,22 @@ class GameView(BattleView):
             controller.place(cell)
             if not controller.failed:
                 self.play_sound("move")
+                if tutorial is not None and controller.deployment.ready:
+                    controller.confirm()
 
     def draw(self) -> None:
+        tutorial = self.controller.tutorial
+        if tutorial is not None and tutorial.step == "ui" and tutorial.tour_index < 5:
+            self.game = tutorial.preview
+            super().draw()
+        else:
+            if self.controller.stage is not Stage.MOVEMENT:
+                self.game = None
+            self._draw_screen()
+        if tutorial is not None and self.help_overlay is None:
+            TutorialOverlay.draw(self, tutorial)
+
+    def _draw_screen(self) -> None:
         if self.controller.stage in (Stage.MENU, Stage.DIFFICULTY):
             self.draw_menu()
             return
@@ -244,7 +281,7 @@ class GameView(BattleView):
         else:
             entries = (("난이도 선택", "난이도를 고르고 전투를 시작하세요", True),
                        ("기물 확인", "스킬과 영웅화를 직접 확인하세요", True),
-                       ("튜토리얼", "준비 중", False))
+                       ("튜토리얼", "기물 선택부터 승리까지 직접 배워보세요", True))
         for index, (title, description, enabled) in enumerate(entries):
             bounds = self.menu_button_bounds(index)
             left, bottom, right, top = bounds
