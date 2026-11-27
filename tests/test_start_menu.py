@@ -4,6 +4,7 @@ import sys
 import unittest
 from itertools import permutations
 from pathlib import Path
+from collections import Counter
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -11,7 +12,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Script"))
 
 from battle_view import BattleView
-from cards import Suit
+from cards import BoxStep, CardDraw, Suit
 from character_data import CHARACTERS
 from character_guide import CharacterGuideView
 from game_controller import GameController, Stage
@@ -21,6 +22,9 @@ from initiative import InitiativeRoll
 from piece import Team
 from pico2d import pico2d
 from tutorial_view import TutorialOverlay
+from sound_effects import SoundEffects
+from dice_view import DiceView
+from prototype import Hit, SkillCast
 
 
 def click_center(view, bounds):
@@ -294,6 +298,166 @@ class CharacterGuideTests(unittest.TestCase):
         self.assertTrue(self.view.subject.hero)
         self.assertEqual(self.view.game.pending_skill.slot, 2)
         self.settle_skill()
+
+
+class SoundEffectsTests(unittest.TestCase):
+    def bank(self, battle):
+        bank = SoundEffects(Path(__file__).resolve().parents[1] / "Resource" / "Sounds")
+        bank.play = Mock()
+        bank.sync(battle)
+        return bank
+
+    def sample(self, character, slot=0):
+        with patch.object(BattleView, "__init__", return_value=None):
+            view = CharacterGuideView()
+        view.selected = next(c for c in CHARACTERS if c.identifier == character)
+        view.reset(hero=slot == 2)
+        return view, view.game
+
+    def test_all_30_cues_are_mapped_to_existing_assets(self):
+        bank = SoundEffects(Path(__file__).resolve().parents[1] / "Resource" / "Sounds")
+        expected = set(bank.common_cues)
+        expected.update(cue for cues in bank.skill_sounds.values() for cue in cues)
+        expected.update(f"cardmaster/{name}" for name in bank.card_sounds.values())
+        actual = {p.relative_to(bank.directory).with_suffix("").as_posix() for p in bank.directory.rglob("*.wav")}
+        self.assertEqual(expected, actual)
+        self.assertEqual(len(actual), 30)
+
+    def test_every_character_and_skill_uses_its_own_sound_once(self):
+        for character in CHARACTERS:
+            for slot in range(3):
+                with self.subTest(character=character.identifier, slot=slot):
+                    view, battle = self.sample(character.identifier, slot)
+                    bank = self.bank(battle)
+                    battle.open_attack()
+                    battle.click_skill(slot)
+                    battle.click_skill(slot)
+                    bank.sync(battle)
+                    for _ in range(3):
+                        bank.update_attack(battle, 5, 1, 2)
+                    cue = bank.skill_sounds[character.identifier][slot]
+                    calls = [c.args[0] for c in bank.play.call_args_list]
+                    self.assertEqual(calls.count(cue), 0 if character.identifier == "cardmaster" and slot == 2 else 1)
+
+    def test_sword_sound_leads_impact_and_multiple_hits_do_not_restart_it(self):
+        _, battle = self.sample("slayer", 2)
+        bank = self.bank(battle)
+        battle.open_attack()
+        battle.click_skill(2)
+        battle.click_skill(2)
+        bank.sync(battle)
+        bank.update_attack(battle, .49, .75, 1.5)
+        bank.play.assert_not_called()
+        bank.update_attack(battle, .50, .75, 1.5)
+        for cell in battle.pending_skill.cells:
+            battle.apply_pending_impact((cell,))
+            bank.sync(battle)
+        calls = [c.args[0] for c in bank.play.call_args_list]
+        self.assertEqual(calls.count("slayer/hero_greatsword"), 1)
+
+    def test_card_suit_survives_turn_change_after_skill_resolution(self):
+        for suit in Suit:
+            with self.subTest(suit=suit):
+                _, battle = self.sample("cardmaster")
+                battle.card_draw = CardDraw(suit)
+                bank = self.bank(battle)
+                battle.open_attack()
+                battle.click_skill(0)
+                battle.click_skill(0)
+                if battle.card_target_pending:
+                    battle.choose_card_target(battle.skill_preview[0])
+                bank.sync(battle)
+                battle.resolve_pending_skill()
+                self.assertIsNone(battle.card_draw)
+                bank.sync(battle)
+                bank.sync(battle)
+                calls = [c.args[0] for c in bank.play.call_args_list]
+                self.assertEqual(calls.count("cardmaster/skill1_card_throw"), 1)
+                self.assertEqual(calls.count(f"cardmaster/{bank.card_sounds[suit.slug]}"), 1)
+                if suit is Suit.HEART:
+                    self.assertNotIn("heal", calls)
+
+    def test_box_phases_repeat_per_step_and_omit_blink_at_last_cell(self):
+        _, battle = self.sample("cardmaster", 2)
+        bank = self.bank(battle)
+        battle.open_attack()
+        battle.click_skill(2)
+        battle.click_skill(2)
+        bank.sync(battle)
+        battle.resolve_pending_skill()
+        for elapsed in (0, .1, .3, .4, .6, .7):
+            bank.update_box(battle, elapsed)
+        portions = [(c.kwargs.get("start"), c.kwargs.get("end")) for c in bank.play.call_args_list]
+        self.assertEqual(portions, [(0, .28), (.28, .78), (.83, 1.42)])
+        bank.play.reset_mock()
+        battle.pending_box_step.destination = None
+        # 새 객체는 다음 적 차례의 마지막 상자 칸을 뜻한다.
+        step = battle.pending_box_steps.popleft()
+        battle.pending_box_steps.append(BoxStep(step.box, None))
+        for elapsed in (0, .1, .3, .6):
+            bank.update_box(battle, elapsed)
+        self.assertEqual(len(bank.play.call_args_list), 1)
+        self.assertEqual(bank.play.call_args.kwargs, {"start": .28, "end": .78})
+
+    def test_awaken_stun_death_and_heal_are_not_repeated(self):
+        view, battle = self.sample("warrior")
+        bank = self.bank(battle)
+        subject = view.subject
+        subject.hero = True
+        subject.current_hp += 30
+        bank.sync(battle)
+        self.assertEqual([c.args[0] for c in bank.play.call_args_list], ["hero_awaken"])
+        subject.stunned = True
+        bank.sync(battle)
+        subject.current_hp = 0
+        battle.last_cast = SkillCast((), (Hit(subject.identifier, subject.position, 20, stun_applied=True),))
+        bank.sync(battle)
+        bank.sync(battle)
+        counts = Counter(c.args[0] for c in bank.play.call_args_list)
+        self.assertEqual(counts["death"], 1)
+        self.assertEqual(counts["hit"], 1)
+        ally = next(p for p in battle.board.pieces if p.identifier == "청2")
+        ally.current_hp += 10
+        bank.sync(battle)
+        bank.sync(battle)
+        self.assertEqual([c.args[0] for c in bank.play.call_args_list].count("heal"), 1)
+
+    def test_dice_audio_waits_for_opening_delay_and_replays_only_for_ties(self):
+        with patch("dice_view.pico2d.load_image", return_value=SimpleNamespace(w=300, h=300)):
+            sounds = Mock()
+            dice = DiceView(Path("die_face.png"), sounds=sounds)
+        clock = [100.0]
+        roll = InitiativeRoll(((3, 3), (6, 2)))
+        with patch("dice_view.monotonic", side_effect=lambda: clock[0]):
+            dice.showing(roll, delay=1)
+            sounds.play.assert_not_called()
+            clock[0] = 101.0
+            dice.showing(roll)
+            dice.showing(roll)
+            self.assertEqual(sounds.play.call_count, 1)
+            clock[0] += dice.roll_seconds + dice.tie_seconds
+            dice.showing(roll)
+            self.assertEqual(sounds.play.call_count, 2)
+            clock[0] += 5
+            dice.showing(roll)
+            self.assertEqual(sounds.play.call_count, 2)
+
+    def test_gambler_revival_plays_heal_and_real_death_plays_death(self):
+        view, battle = self.sample("cardmaster")
+        bank = self.bank(battle)
+        target = view.subject
+        caster = next(p for p in battle.board.pieces if p.team is Team.RED)
+        for revived in (True, False):
+            result = battle._hit(caster, target, 10000, set())
+            self.assertEqual(result.revived, revived)
+            battle.last_cast = SkillCast((target.position,), (
+                Hit(target.identifier, target.position, result.damage, passive_triggered=result.passive_triggered),
+            ), caster.identifier)
+            bank.play.reset_mock()
+            bank.sync(battle)
+            calls = [c.args[0] for c in bank.play.call_args_list]
+            self.assertIn("heal" if revived else "death", calls)
+            self.assertNotIn("death" if revived else "heal", calls)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ class DiceView:
         ((-1, 1), (1, 1), (-1, 0), (1, 0), (-1, -1), (1, -1)),
     )
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, sounds=None):
         self.image = pico2d.load_image(str(path))
         self.animation = pico2d.load_image(str(path.with_name("아이보리 주사위 3×3 흔들림 애니메이션.png")))
         if self.animation.w % 3 or self.animation.h % 3:
@@ -32,14 +32,25 @@ class DiceView:
         self.roll: InitiativeRoll | None = None
         self.started = 0.0
         self.delay = 0.0
+        self.sounds = sounds
+        self._sounded_attempt = -1
 
     def showing(self, roll: InitiativeRoll | None, delay: float = 0.0) -> bool:
         if roll is not self.roll:
             self.roll = roll
             self.started = monotonic()
             self.delay = delay
+            self._sounded_attempt = -1
         if roll is None:
             return False
+        elapsed = monotonic() - self.started - self.delay
+        attempt_seconds = self.roll_seconds + self.tie_seconds
+        index = min(int((max(0, elapsed) + 1e-8) / attempt_seconds), len(roll.attempts) - 1)
+        age = elapsed - index * attempt_seconds
+        if -1e-8 <= age < self.roll_seconds and index != self._sounded_attempt:
+            if self.sounds is not None:
+                self.sounds.play("dice_roll", end=self.roll_seconds)
+            self._sounded_attempt = index
         duration = (self.roll_seconds * len(roll.attempts)
                     + self.tie_seconds * (len(roll.attempts) - 1) + self.result_seconds)
         return monotonic() - self.started < self.delay + duration

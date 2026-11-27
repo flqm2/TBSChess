@@ -114,7 +114,7 @@ class BattleView:
         card_dir = self.resource_dir / "Cards"
         self.card_faces = {suit: pico2d.load_image(str(card_dir / f"ace_{suit.slug}.png")) for suit in Suit}
         self.card_back = pico2d.load_image(str(card_dir / "back.png"))
-        self.dice_view = DiceView(self.resource_dir / "die_face.png")
+        self.dice_view = DiceView(self.resource_dir / "die_face.png", sounds=self.sounds)
         self.help_button = (self.width - 91, 22, self.width - 29, 80)
         self.hover: tuple[int, int] | None = None
         self.passive_hovered = False
@@ -152,6 +152,10 @@ class BattleView:
         if battle.card_draw is not self._shown_draw:
             self._shown_draw = battle.card_draw
             self._draw_started = monotonic()
+            if battle.card_draw is not None and not battle.card_draw.redraw:
+                sounds = getattr(self, "sounds", None)
+                if sounds is not None:
+                    sounds.play("cardmaster/skill2_shuffle", end=.36)
         return self._shown_draw is not None and monotonic() - self._draw_started < self.card_reveal_seconds
 
     def initiative_revealing(self, battle: Prototype) -> bool:
@@ -207,6 +211,14 @@ class BattleView:
     def _update_attack(self, battle: Prototype, now: float, real_now: float) -> None:
         character_id = battle.current.character_id
         impact_time = attack_impact_time(character_id, battle.pending_skill.slot)
+        sounds = getattr(self, "sounds", None)
+        if sounds is not None:
+            impacts = self.hero_effects.impacts() if self.hero_effects.cast is not None else ()
+            first_hit = min((time for time, cells in impacts if cells), default=None)
+            cue_time = first_hit if first_hit is not None else impact_time
+            if cue_time is None:
+                cue_time = self._attack_duration(battle)
+            sounds.update_attack(battle, self.attack_elapsed(now), cue_time, self._attack_duration(battle))
         if self.hero_effects.cast is not None:
             for time, cells in self.hero_effects.impacts():
                 if self.attack_elapsed(now) + 1e-8 >= time and battle.apply_pending_impact(cells):
@@ -236,6 +248,7 @@ class BattleView:
         if battle.pending_skill is not None:
             self._update_attack(battle, now, real_now)
         if battle.pending_box_step is not None:
+            self.sounds.update_box(battle, now - self.box_effects.started)
             self.box_effects.update(battle, now)
             self._sync_combat(battle, real_now)
         if battle.final_opening_pending and self.arena.opening_finished(real_now):
