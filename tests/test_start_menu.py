@@ -23,6 +23,7 @@ from piece import Team
 from pico2d import pico2d
 from tutorial_view import TutorialOverlay
 from sound_effects import SoundEffects
+from background_music import BattleMusic
 from dice_view import DiceView
 from prototype import Hit, SkillCast
 
@@ -458,6 +459,39 @@ class SoundEffectsTests(unittest.TestCase):
             calls = [c.args[0] for c in bank.play.call_args_list]
             self.assertIn("heal" if revived else "death", calls)
             self.assertNotIn("death" if revived else "heal", calls)
+
+
+class BattleMusicTests(unittest.TestCase):
+    def test_music_loops_once_per_battle_and_stops_without_reloading(self):
+        track = Mock()
+        with patch("background_music.pico2d.audio_on", True, create=True), patch(
+                "background_music.pico2d.load_music", return_value=track) as load:
+            music = BattleMusic()
+            music.sync(False)  # 메뉴·선택·배치에는 로딩조차 하지 않는다.
+            load.assert_not_called()
+            for _ in range(10):
+                music.sync(True)  # 도움말·최종전에서도 곡을 처음부터 반복 시작하지 않는다.
+            track.repeat_play.assert_called_once()
+            track.set_volume.assert_called_once_with(28)
+            music.sync(False)
+            music.sync(False)
+            track.stop.assert_called_once()
+            music.sync(True)
+            self.assertEqual(track.repeat_play.call_count, 2)
+            load.assert_called_once_with(str(music.path))
+            music.close()
+            self.assertEqual(track.stop.call_count, 2)
+            self.assertIsNone(music.track)
+
+    def test_music_is_optional_without_audio_device(self):
+        with patch("background_music.pico2d.audio_on", False, create=True), patch(
+                "background_music.pico2d.load_music") as load:
+            music = BattleMusic()
+            music.sync(True)
+            music.sync(False)
+            music.close()
+            load.assert_not_called()
+            self.assertFalse(music.playing)
 
 
 if __name__ == "__main__":

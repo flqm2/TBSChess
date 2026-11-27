@@ -9,6 +9,7 @@ sys.dont_write_bytecode = True
 from pico2d import pico2d
 
 from animation_test import AnimationTestView
+from background_music import BattleMusic
 from game_controller import GameController, Stage
 from game_view import GameView
 
@@ -62,6 +63,7 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
     pico2d.SDL_SetHint(pico2d.SDL_HINT_RENDER_LINE_METHOD, b"3")
     pico2d.open_canvas(GameView.width, GameView.height, sync=True)
     view = None
+    music = BattleMusic()
     try:
         fit_canvas(GameView.width, GameView.height)
         if animation_test:
@@ -79,10 +81,12 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
                     running = False
                     break
             if running:
+                music.sync(not animation_test and game.stage is Stage.MOVEMENT and not game.battle.is_over)
                 view.draw()
                 pico2d.update_canvas()
                 pico2d.delay(0.01)
     finally:
+        music.close()
         if view is not None:
             if getattr(pico2d, "audio_on", False):
                 pico2d.Mix_HaltChannel(-1)
