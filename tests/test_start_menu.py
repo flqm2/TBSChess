@@ -17,13 +17,13 @@ from character_data import CHARACTERS
 from character_guide import CharacterGuideView
 from game_controller import GameController, Stage
 from game_view import GameView
-from main import handle_event
+from main import handle_event, music_scene
 from initiative import InitiativeRoll
 from piece import Team
 from pico2d import pico2d
 from tutorial_view import TutorialOverlay
 from sound_effects import SoundEffects
-from background_music import BattleMusic
+from background_music import BackgroundMusic
 from dice_view import DiceView
 from prototype import Hit, SkillCast
 
@@ -461,37 +461,64 @@ class SoundEffectsTests(unittest.TestCase):
             self.assertNotIn("death" if revived else "heal", calls)
 
 
-class BattleMusicTests(unittest.TestCase):
-    def test_music_loops_once_per_battle_and_stops_without_reloading(self):
-        track = Mock()
+class BackgroundMusicTests(unittest.TestCase):
+    def test_lobby_battle_switch_cache_and_volume_do_not_restart_music(self):
+        lobby, battle = Mock(), Mock()
         with patch("background_music.pico2d.audio_on", True, create=True), patch(
-                "background_music.pico2d.load_music", return_value=track) as load:
-            music = BattleMusic()
-            music.sync(False)  # 메뉴·선택·배치에는 로딩조차 하지 않는다.
-            load.assert_not_called()
+                "background_music.pico2d.load_music", side_effect=[lobby, battle]) as load:
+            music = BackgroundMusic()
             for _ in range(10):
-                music.sync(True)  # 도움말·최종전에서도 곡을 처음부터 반복 시작하지 않는다.
-            track.repeat_play.assert_called_once()
-            track.set_volume.assert_called_once_with(28)
-            music.sync(False)
-            music.sync(False)
-            track.stop.assert_called_once()
-            music.sync(True)
-            self.assertEqual(track.repeat_play.call_count, 2)
-            load.assert_called_once_with(str(music.path))
+                music.sync("lobby")
+            lobby.repeat_play.assert_called_once()
+            lobby.set_volume.assert_called_once_with(28)
+            music.sync("battle")
+            lobby.stop.assert_called_once()
+            battle.repeat_play.assert_called_once()
+            music.set_volume(64)
+            battle.set_volume.assert_called_with(82)
+            music.toggle_mute()
+            self.assertEqual(music.volume_percent, 0)
+            music.toggle_mute()
+            self.assertEqual(music.volume_percent, 64)
+            battle.repeat_play.assert_called_once()
+            music.sync("lobby")
+            battle.stop.assert_called_once()
+            lobby.set_volume.assert_called_with(82)
+            self.assertEqual(lobby.repeat_play.call_count, 2)
+            self.assertEqual(load.call_count, 2)
+            music.sync(None)
             music.close()
-            self.assertEqual(track.stop.call_count, 2)
-            self.assertIsNone(music.track)
+            self.assertIsNone(music.current)
+            self.assertEqual(music.tracks, {})
 
     def test_music_is_optional_without_audio_device(self):
         with patch("background_music.pico2d.audio_on", False, create=True), patch(
                 "background_music.pico2d.load_music") as load:
-            music = BattleMusic()
-            music.sync(True)
-            music.sync(False)
+            music = BackgroundMusic()
+            music.sync("lobby")
+            music.sync("battle")
+            music.set_volume(0)
             music.close()
             load.assert_not_called()
-            self.assertFalse(music.playing)
+            self.assertIsNone(music.current)
+
+    def test_tutorial_uses_battle_music_from_selection_until_victory(self):
+        game = GameController()
+        for stage in (Stage.MENU, Stage.DIFFICULTY, Stage.GUIDE, Stage.SELECTION, Stage.DEPLOYMENT):
+            game.stage = stage
+            self.assertEqual(music_scene(game), "lobby")
+        game.stage = Stage.MENU
+        game.start_tutorial()
+        self.assertEqual(music_scene(game), "battle")
+        game.stage = Stage.DEPLOYMENT
+        self.assertEqual(music_scene(game), "battle")
+        game.stage = Stage.MOVEMENT
+        game.battle = SimpleNamespace(is_over=False)
+        self.assertEqual(music_scene(game), "battle")
+        game.battle.is_over = True
+        self.assertIsNone(music_scene(game))
+        game.finish_tutorial()
+        self.assertEqual(music_scene(game), "lobby")
 
 
 if __name__ == "__main__":

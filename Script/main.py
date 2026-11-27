@@ -9,7 +9,7 @@ sys.dont_write_bytecode = True
 from pico2d import pico2d
 
 from animation_test import AnimationTestView
-from background_music import BattleMusic
+from background_music import BackgroundMusic
 from game_controller import GameController, Stage
 from game_view import GameView
 
@@ -58,12 +58,20 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
     return True
 
 
+def music_scene(game: GameController) -> str | None:
+    if game.stage is Stage.MOVEMENT and game.battle.is_over:
+        return None
+    if game.tutorial is not None or game.stage is Stage.MOVEMENT:
+        return "battle"
+    return "lobby"
+
+
 def main(game: GameController | None = None, *, animation_test: bool = False) -> None:
     pico2d.SDL_SetHint(pico2d.SDL_HINT_RENDER_SCALE_QUALITY, b"1")
     pico2d.SDL_SetHint(pico2d.SDL_HINT_RENDER_LINE_METHOD, b"3")
     pico2d.open_canvas(GameView.width, GameView.height, sync=True)
     view = None
-    music = BattleMusic()
+    music = BackgroundMusic()
     try:
         fit_canvas(GameView.width, GameView.height)
         if animation_test:
@@ -81,7 +89,7 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
                     running = False
                     break
             if running:
-                music.sync(not animation_test and game.stage is Stage.MOVEMENT and not game.battle.is_over)
+                music.sync(None if animation_test else music_scene(game))
                 view.draw()
                 pico2d.update_canvas()
                 pico2d.delay(0.01)
