@@ -5,7 +5,7 @@ from ctypes import byref, c_int
 from dataclasses import dataclass
 from math import cos, pi, sin, tau
 from pathlib import Path
-from time import monotonic
+from game_clock import now as monotonic
 
 from pico2d import pico2d
 
@@ -861,4 +861,4 @@ class BattleView:
         self.label(460, 60, message, 18, color)
         if self.game.history:
             self.label(460, 30, self.game.history[0], 16, self.muted)
-        self.label(39, 25, "Esc  종료", 14, self.muted)
+        self.label(39, 25, "Esc  설정", 14, self.muted)

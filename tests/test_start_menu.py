@@ -26,6 +26,9 @@ from sound_effects import SoundEffects
 from background_music import BackgroundMusic
 from dice_view import DiceView
 from prototype import Hit, SkillCast
+from pause_menu import PauseMenu
+from game_clock import GameClock
+from deployment import Deployment
 
 
 def click_center(view, bounds):
@@ -42,6 +45,10 @@ class StartMenuTests(unittest.TestCase):
         self.view.help_overlay = None
         self.view.character_guide = Mock()
         self.view._selection_started = {}
+        self.view.pause_menu = PauseMenu(clock=GameClock())
+
+    def tearDown(self):
+        self.view.pause_menu.close()
 
     def key(self, key):
         return handle_event(SimpleNamespace(type=pico2d.SDL_KEYDOWN, key=key), self.game, self.view)
@@ -115,6 +122,10 @@ class StartMenuTests(unittest.TestCase):
         self.assertIsNone(self.game.battle.selected_skill)
         self.assertFalse(self.view.ai_turn)
         self.assertTrue(self.key(pico2d.SDLK_ESCAPE))
+        self.assertTrue(self.view.pause_menu.visible)
+        self.assertEqual(self.game.stage, Stage.MOVEMENT)
+        self.assertTrue(self.key(pico2d.SDLK_ESCAPE))
+        click_center(self.view, TutorialOverlay.exit_button)
         self.assertEqual(self.game.stage, Stage.MENU)
         self.assertIsNone(self.game.tutorial)
 
@@ -459,6 +470,89 @@ class SoundEffectsTests(unittest.TestCase):
             calls = [c.args[0] for c in bank.play.call_args_list]
             self.assertIn("heal" if revived else "death", calls)
             self.assertNotIn("death" if revived else "heal", calls)
+
+
+class PauseMenuTests(unittest.TestCase):
+    def setUp(self):
+        self.time = [100.0]
+        self.clock = GameClock(lambda: self.time[0])
+        self.game = GameController()
+        deployment = Deployment(CHARACTERS[:4])
+        deployment.positions[:] = [(0, 0), (1, 1), (2, 2), (3, 3)]
+        self.game.start_battle((*deployment.players, *deployment.enemies))
+        self.view = object.__new__(GameView)
+        self.view.controller = self.game
+        self.view.help_overlay = None
+        self.view.pause_menu = PauseMenu(clock=self.clock)
+        self.view.update_combat = Mock()
+        self.view.play_sound = Mock()
+
+    def tearDown(self):
+        self.view.pause_menu.close()
+
+    def key(self):
+        return handle_event(SimpleNamespace(type=pico2d.SDL_KEYDOWN, key=pico2d.SDLK_ESCAPE), self.game, self.view)
+
+    def test_escape_blocks_battle_inputs_and_preserves_time_on_resume(self):
+        self.assertTrue(self.key())
+        self.assertTrue(self.view.pause_menu.visible)
+        self.time[0] += 30
+        self.assertEqual(self.clock.now(), 100)
+        self.view.update()
+        self.view.update_combat.assert_not_called()
+        click_center(self.view, self.view.attack_button)
+        self.assertIsNone(self.game.battle.action_mode)
+        self.assertTrue(self.key())
+        self.assertFalse(self.view.pause_menu.visible)
+        self.time[0] += .2
+        self.assertAlmostEqual(self.clock.now(), 100.2)
+        self.assertEqual(self.game.stage, Stage.MOVEMENT)
+
+    def test_volume_slider_mute_and_resume_button(self):
+        self.key()
+        menu = self.view.pause_menu
+        click_center(self.view, menu.slider)
+        self.assertEqual(menu.music.volume_percent, 50)
+        motion = SimpleNamespace(type=pico2d.SDL_MOUSEMOTION, x=1400, y=0)
+        handle_event(motion, self.game, self.view)
+        self.assertEqual(menu.music.volume_percent, 100)
+        release = SimpleNamespace(type=pico2d.SDL_MOUSEBUTTONUP, button=pico2d.SDL_BUTTON_LEFT)
+        handle_event(release, self.game, self.view)
+        motion.x = 700
+        handle_event(motion, self.game, self.view)
+        self.assertEqual(menu.music.volume_percent, 100)
+        click_center(self.view, menu.slider)
+        click_center(self.view, menu.plus_button)
+        self.assertEqual(menu.music.volume_percent, 55)
+        click_center(self.view, menu.minus_button)
+        self.assertEqual(menu.music.volume_percent, 50)
+        click_center(self.view, menu.mute_button)
+        self.assertEqual(menu.music.volume_percent, 0)
+        click_center(self.view, menu.mute_button)
+        self.assertEqual(menu.music.volume_percent, 50)
+        click_center(self.view, menu.resume_button)
+        self.assertFalse(menu.visible)
+
+    def test_quit_button_returns_exit_to_main_loop(self):
+        self.key()
+        left, bottom, right, top = self.view.pause_menu.quit_button
+        event = SimpleNamespace(type=pico2d.SDL_MOUSEBUTTONDOWN, button=pico2d.SDL_BUTTON_LEFT,
+                                x=(left + right) // 2, y=self.view.height - 1 - (bottom + top) // 2)
+        self.assertFalse(handle_event(event, self.game, self.view))
+        self.assertTrue(self.view.pause_menu.quit_requested)
+
+    def test_clock_repeated_pause_and_resume_do_not_double_count(self):
+        self.clock.pause()
+        self.time[0] += 10
+        self.clock.pause()
+        self.clock.resume()
+        self.clock.resume()
+        self.assertEqual(self.clock.now(), 100)
+        self.time[0] += 2
+        self.clock.pause()
+        self.time[0] += 20
+        self.clock.resume()
+        self.assertEqual(self.clock.now(), 102)
 
 
 class BackgroundMusicTests(unittest.TestCase):

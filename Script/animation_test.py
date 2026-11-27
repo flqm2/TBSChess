@@ -1,6 +1,6 @@
 """실제 전투 렌더러로 기물의 동작을 한 번씩 재생하는 테스트 화면."""
 
-from time import monotonic
+from game_clock import now as monotonic
 
 from pico2d import pico2d
 

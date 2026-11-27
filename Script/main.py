@@ -34,6 +34,17 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
     """종료 요청이면 False를 반환한다."""
     if event.type == pico2d.SDL_QUIT:
         return False
+    if view.pause_menu.visible:
+        if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
+            view.pause_menu.close()
+            view.play_sound("ui_click")
+        elif event.type == pico2d.SDL_MOUSEBUTTONDOWN and event.button == pico2d.SDL_BUTTON_LEFT:
+            view.pause_menu.click(view, event.x, event.y)
+        elif event.type == pico2d.SDL_MOUSEMOTION and view.pause_menu.dragging:
+            view.pause_menu.drag_to(event.x)
+        elif event.type == pico2d.SDL_MOUSEBUTTONUP and event.button == pico2d.SDL_BUTTON_LEFT:
+            view.pause_menu.dragging = False
+        return not view.pause_menu.quit_requested
     if event.type == pico2d.SDL_MOUSEBUTTONDOWN and event.button == pico2d.SDL_BUTTON_LEFT:
         view.click(event.x, event.y)
         return True
@@ -49,6 +60,10 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
         return True
     if event.type == pico2d.SDL_KEYDOWN:
         if event.key == pico2d.SDLK_ESCAPE:
+            if game.stage is Stage.MOVEMENT:
+                view.pause_menu.open()
+                view.play_sound("ui_click")
+                return True
             return view.go_back()
         if event.key == pico2d.SDLK_RETURN and game.stage in (Stage.SELECTION, Stage.DEPLOYMENT):
             view.play_sound("ui_click")
@@ -78,7 +93,7 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
             pico2d.SDL_SetWindowTitle(pico2d.window, "전투 애니메이션 테스트".encode("utf-8"))
             view = AnimationTestView()
         else:
-            view = GameView(game if game is not None else GameController())
+            view = GameView(game if game is not None else GameController(), music=music)
             game = view.controller
         running = True
         while running:
@@ -94,6 +109,8 @@ def main(game: GameController | None = None, *, animation_test: bool = False) ->
                 pico2d.update_canvas()
                 pico2d.delay(0.01)
     finally:
+        if isinstance(view, GameView):
+            view.pause_menu.close()
         music.close()
         if view is not None:
             if getattr(pico2d, "audio_on", False):

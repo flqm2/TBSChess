@@ -1,6 +1,6 @@
 """선택·배치 화면과 입력 영역. 실제 선택/배치 유효성은 컨트롤러가 판정한다."""
 
-from time import monotonic
+from game_clock import now as monotonic
 
 from battle_view import BattleView
 from battle_help import BattleHelp
@@ -11,6 +11,7 @@ from game_controller import GameController, Stage
 from piece import Team
 from prototype import ActionMode, Prototype
 from tutorial_view import TutorialOverlay
+from pause_menu import PauseMenu
 
 
 class GameView(BattleView):
@@ -20,9 +21,10 @@ class GameView(BattleView):
     menu_back_button = (1690, 993, 1836, 1050)
     difficulty_back_button = (760, 190, 1160, 250)
 
-    def __init__(self, controller: GameController):
+    def __init__(self, controller: GameController, *, music=None):
         super().__init__()
         self.controller = controller
+        self.pause_menu = PauseMenu(music)
         self.help_overlay: BattleHelp | None = None
         self.character_guide: CharacterGuideView | None = None
         self._selection_pieces = tuple(character.create_piece(Team.BLUE, i, (0, 0))
@@ -80,6 +82,8 @@ class GameView(BattleView):
         return ai is not None and battle is not None and ai.owns_turn(battle)
 
     def update(self) -> None:
+        if self.pause_menu.visible:
+            return
         if self.help_overlay is not None:
             return
         tutorial = self.controller.tutorial
@@ -103,6 +107,9 @@ class GameView(BattleView):
                 self.controller.ai.update(battle, monotonic())
 
     def click(self, x, screen_y) -> None:
+        if self.pause_menu.visible:
+            self.pause_menu.click(self, x, screen_y)
+            return
         controller = self.controller
         tutorial = controller.tutorial
         if tutorial is not None and self.help_overlay is None:
@@ -233,6 +240,8 @@ class GameView(BattleView):
             self._draw_screen()
         if tutorial is not None and self.help_overlay is None:
             TutorialOverlay.draw(self, tutorial)
+        if self.pause_menu.visible:
+            self.pause_menu.draw(self)
 
     def _draw_screen(self) -> None:
         if self.controller.stage in (Stage.MENU, Stage.DIFFICULTY):

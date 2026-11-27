@@ -1,7 +1,7 @@
 """3×3 주사위 흔들림 시트를 재생한 뒤 선후공 결과를 표시한다."""
 
 from pathlib import Path
-from time import monotonic
+from game_clock import now as monotonic
 
 import pico2d
 
