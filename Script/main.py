@@ -44,7 +44,7 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
             view.pause_menu.drag_to(event.x)
         elif event.type == pico2d.SDL_MOUSEBUTTONUP and event.button == pico2d.SDL_BUTTON_LEFT:
             view.pause_menu.dragging = False
-        return not view.pause_menu.quit_requested
+        return True
     if event.type == pico2d.SDL_MOUSEBUTTONDOWN and event.button == pico2d.SDL_BUTTON_LEFT:
         view.click(event.x, event.y)
         return True
@@ -76,7 +76,9 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
 def music_scene(game: GameController) -> str | None:
     if game.stage is Stage.MOVEMENT and game.battle.is_over:
         return None
-    if game.tutorial is not None or game.stage is Stage.MOVEMENT:
+    if game.stage in (Stage.SELECTION, Stage.DEPLOYMENT):
+        return "preparation"
+    if game.stage is Stage.MOVEMENT:
         return "battle"
     return "lobby"
 

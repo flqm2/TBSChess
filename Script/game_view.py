@@ -12,6 +12,7 @@ from piece import Team
 from prototype import ActionMode, Prototype
 from tutorial_view import TutorialOverlay
 from pause_menu import PauseMenu
+from pico2d import pico2d
 
 
 class GameView(BattleView):
@@ -51,6 +52,20 @@ class GameView(BattleView):
             self.controller.back_to_selection()
             return True
         return False
+
+    def return_to_title(self) -> None:
+        self.pause_menu.close()
+        self.controller.return_to_title()
+        self.game = self.help_overlay = self.hover = None
+        self.passive_hovered = False
+        self._selection_started.clear()
+        self._stack_order = self._stack_from = self._shown_stun_skips = ()
+        self._stun_visible_until.clear()
+        self._combat_battle = self._shown_attack = self._shown_cast = None
+        self._notice_battle = None
+        self.hero_effects.cast = self.attack_effects.playback = self.box_effects.step = None
+        if getattr(pico2d, "audio_on", False):
+            pico2d.Mix_HaltChannel(-1)
 
     @staticmethod
     def character_bounds(index):

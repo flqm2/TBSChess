@@ -13,13 +13,12 @@ class PauseMenu:
     slider = (810, 580, 1148, 636)
     mute_button = (700, 502, 1242, 557)
     resume_button = (700, 412, 1242, 476)
-    quit_button = (700, 324, 1242, 388)
+    title_button = (700, 324, 1242, 388)
 
     def __init__(self, music=None, *, clock=scene_clock):
         self.music = music if music is not None else BackgroundMusic()
         self.clock = clock
         self.visible = False
-        self.quit_requested = False
         self.dragging = False
 
     def open(self):
@@ -52,8 +51,8 @@ class PauseMenu:
             self.music.toggle_mute()
         elif view.hit(self.resume_button, x, screen_y):
             self.close()
-        elif view.hit(self.quit_button, x, screen_y):
-            self.quit_requested = True
+        elif view.hit(self.title_button, x, screen_y):
+            view.return_to_title()
         else:
             return
         view.play_sound("ui_click")
@@ -78,5 +77,5 @@ class PauseMenu:
         view.rectangle((value_x - 6, 590, value_x + 6, 626), view.accent)
         view.draw_action_button(self.mute_button, "음악 켜기" if self.music.volume_percent == 0 else "음악 음소거", view.blue, 22)
         view.draw_action_button(self.resume_button, "게임으로 돌아가기", view.accent, 22)
-        view.draw_action_button(self.quit_button, "게임 종료", view.red, 22)
+        view.draw_action_button(self.title_button, "타이틀로 돌아가기", view.muted, 22)
         view.centered_label(960, 297, "Esc  게임으로 돌아가기", 16, view.muted)

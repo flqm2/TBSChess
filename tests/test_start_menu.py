@@ -486,6 +486,11 @@ class PauseMenuTests(unittest.TestCase):
         self.view.pause_menu = PauseMenu(clock=self.clock)
         self.view.update_combat = Mock()
         self.view.play_sound = Mock()
+        self.view._selection_started = {}
+        self.view._stun_visible_until = {}
+        self.view.hero_effects = Mock()
+        self.view.attack_effects = Mock()
+        self.view.box_effects = Mock()
 
     def tearDown(self):
         self.view.pause_menu.close()
@@ -533,13 +538,18 @@ class PauseMenuTests(unittest.TestCase):
         click_center(self.view, menu.resume_button)
         self.assertFalse(menu.visible)
 
-    def test_quit_button_returns_exit_to_main_loop(self):
+    def test_title_button_clears_battle_without_exiting_main_loop(self):
         self.key()
-        left, bottom, right, top = self.view.pause_menu.quit_button
+        left, bottom, right, top = self.view.pause_menu.title_button
         event = SimpleNamespace(type=pico2d.SDL_MOUSEBUTTONDOWN, button=pico2d.SDL_BUTTON_LEFT,
                                 x=(left + right) // 2, y=self.view.height - 1 - (bottom + top) // 2)
-        self.assertFalse(handle_event(event, self.game, self.view))
-        self.assertTrue(self.view.pause_menu.quit_requested)
+        self.assertTrue(handle_event(event, self.game, self.view))
+        self.assertEqual(self.game.stage, Stage.MENU)
+        self.assertIsNone(self.game.battle)
+        self.assertIsNone(self.game.deployment)
+        self.assertIsNone(self.game.tutorial)
+        self.assertEqual(self.game.roster.selected, ())
+        self.assertFalse(self.view.pause_menu.visible)
 
     def test_clock_repeated_pause_and_resume_do_not_double_count(self):
         self.clock.pause()
@@ -556,17 +566,32 @@ class PauseMenuTests(unittest.TestCase):
 
 
 class BackgroundMusicTests(unittest.TestCase):
-    def test_lobby_battle_switch_cache_and_volume_do_not_restart_music(self):
+    def test_preparation_fades_into_battle_without_restarting_track(self):
         lobby, battle = Mock(), Mock()
+        now = [100.0]
         with patch("background_music.pico2d.audio_on", True, create=True), patch(
-                "background_music.pico2d.load_music", side_effect=[lobby, battle]) as load:
+                "background_music.pico2d.load_music", side_effect=[lobby, battle]) as load, patch(
+                "background_music.monotonic", side_effect=lambda: now[0]):
             music = BackgroundMusic()
             for _ in range(10):
                 music.sync("lobby")
             lobby.repeat_play.assert_called_once()
             lobby.set_volume.assert_called_once_with(28)
-            music.sync("battle")
+            music.sync("preparation")
             lobby.stop.assert_called_once()
+            battle.set_volume.assert_called_with(10)
+            for _ in range(3):
+                music.sync("preparation")
+            music.sync("battle")
+            battle.set_volume.assert_called_with(10)
+            now[0] += .45
+            music.sync("battle")
+            middle = battle.set_volume.call_args.args[0]
+            self.assertGreater(middle, 10)
+            self.assertLess(middle, 28)
+            now[0] += .45
+            music.sync("battle")
+            battle.set_volume.assert_called_with(28)
             battle.repeat_play.assert_called_once()
             music.set_volume(64)
             battle.set_volume.assert_called_with(82)
@@ -596,16 +621,16 @@ class BackgroundMusicTests(unittest.TestCase):
             load.assert_not_called()
             self.assertIsNone(music.current)
 
-    def test_tutorial_uses_battle_music_from_selection_until_victory(self):
+    def test_selection_and_tutorial_prepare_quietly_then_use_battle_music(self):
         game = GameController()
-        for stage in (Stage.MENU, Stage.DIFFICULTY, Stage.GUIDE, Stage.SELECTION, Stage.DEPLOYMENT):
+        for stage in (Stage.MENU, Stage.DIFFICULTY, Stage.GUIDE):
             game.stage = stage
             self.assertEqual(music_scene(game), "lobby")
         game.stage = Stage.MENU
         game.start_tutorial()
-        self.assertEqual(music_scene(game), "battle")
+        self.assertEqual(music_scene(game), "preparation")
         game.stage = Stage.DEPLOYMENT
-        self.assertEqual(music_scene(game), "battle")
+        self.assertEqual(music_scene(game), "preparation")
         game.stage = Stage.MOVEMENT
         game.battle = SimpleNamespace(is_over=False)
         self.assertEqual(music_scene(game), "battle")

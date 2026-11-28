@@ -41,6 +41,9 @@ class GameController:
         self.failed = False
 
     def finish_tutorial(self) -> None:
+        self.return_to_title()
+
+    def return_to_title(self) -> None:
         self.__init__(red_ai=self.ai is not None)
 
     def open_difficulty(self) -> None:
