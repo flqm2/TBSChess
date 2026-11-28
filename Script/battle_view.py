@@ -26,6 +26,7 @@ from prototype import ActionMode, Prototype
 from sound_effects import SoundEffects
 from skills import Effect
 from warrior_aura import WarriorAura
+from ui_theme import ArenaTheme
 
 
 CANVAS_WIDTH, CANVAS_HEIGHT = 1920, 1080
@@ -72,12 +73,12 @@ class BattleView:
     restart_button = (1102, 89, 1726, 228)
     menu_card = (1008, 159, 52, 73)
     passive_icon = (228, 91, 344, 123)
-    background = (19, 25, 34)
-    text = (233, 237, 241)
-    muted = (151, 166, 183)
-    blue = (104, 191, 242)
-    red = (244, 143, 141)
-    accent = (243, 211, 132)
+    background = ArenaTheme.background
+    text = ArenaTheme.text
+    muted = ArenaTheme.muted
+    blue = ArenaTheme.blue
+    red = ArenaTheme.red
+    accent = ArenaTheme.gold
     card_reveal_seconds = 0.8 / ATTACK_SPEED
     hit_feedback_seconds = 0.8 / ATTACK_SPEED
     cast_flash_seconds = 0.22 / ATTACK_SPEED
@@ -90,7 +91,9 @@ class BattleView:
         font = next((p for p in (fonts / "malgun.ttf", fonts / "gulim.ttc") if p.is_file()), None)
         if font is None:
             raise FileNotFoundError("한국어 표시를 위한 맑은 고딕 또는 굴림 글꼴이 필요합니다.")
-        self.fonts = {size: pico2d.load_font(str(font), size) for size in (14, 16, 18, 20, 22, 26, 32, 46)}
+        bold = fonts / "malgunbd.ttf"
+        self.fonts = {size: pico2d.load_font(str(bold if size >= 26 and bold.is_file() else font), size)
+                      for size in (14, 16, 18, 20, 22, 26, 32, 46, 64, 72)}
         self.resource_dir = root / "Resource"
         self.images = {}
         self.sprite_layouts = {}
@@ -117,6 +120,7 @@ class BattleView:
         self.dice_view = DiceView(self.resource_dir / "die_face.png", sounds=self.sounds)
         self.help_button = (self.width - 91, 22, self.width - 29, 80)
         self.hover: tuple[int, int] | None = None
+        self._pointer = None
         self.passive_hovered = False
         self._combat_battle = None
         self._shown_attack = None
@@ -144,6 +148,7 @@ class BattleView:
             sounds.play(name)
 
     def point_at(self, x: int, screen_y: int) -> None:
+        self._pointer = (x, self.height - 1 - screen_y)
         self.hover = self.cell_at_pixel(x, screen_y)
         left, bottom, right, top = self.passive_icon
         self.passive_hovered = left <= x <= right and bottom <= self.height - 1 - screen_y <= top
@@ -368,8 +373,11 @@ class BattleView:
                                          self.width // 2, self.height // 2, self.width, self.height)
 
     def shade_arena_hud(self, header_bottom: int, footer_top: int) -> None:
-        self.rectangle((0, header_bottom, self.width - 1, self.height - 1), self.background, alpha=192)
-        self.rectangle((0, 0, self.width - 1, footer_top), self.background, alpha=192)
+        self.rectangle((0, header_bottom, self.width - 1, self.height - 1), self.background, alpha=112)
+        self.rectangle((0, 0, self.width - 1, footer_top), self.background, alpha=132)
+
+    def panel(self, bounds, accent=None, *, selected=False, enabled=True, button=False):
+        ArenaTheme.panel(self, bounds, accent, selected=selected, enabled=enabled, button=button)
 
     def draw_health_bar(self, piece: Piece, x: int, y: int, width: int, height: int) -> None:
         top = y + height - 1
@@ -377,6 +385,11 @@ class BattleView:
         filled = max(0, min(width, round(width * piece.current_hp / piece.max_hp)))
         if filled:
             self.rectangle((x, y, x + filled - 1, top), self.team_color(piece.team))
+            self.rectangle((x, top - 3, x + filled - 1, top), self.text, alpha=55)
+        self.rectangle((x - 1, y - 1, x + width, top + 1), ArenaTheme.rim, False)
+        for segment in range(1, 5):
+            at = x + width * segment // 5
+            self.rectangle((at, y, at, top), (20, 35, 33), alpha=100)
 
     def draw(self, ai_difficulty: str | None = None) -> None:
         animating = self.combat_animating(self.game)
@@ -410,6 +423,9 @@ class BattleView:
             self.draw_card_reveal()
 
     def draw_health_and_round(self, show_initiative: bool) -> None:
+        self.panel((78, 925, 600, 1068), self.blue)
+        self.panel((1318, 925, 1842, 1068), self.red)
+        self.panel((726, 930, 1192, 1068), self.accent)
         center = self.width // 2
         final = self.game.final_battle
         if final is None:
@@ -458,9 +474,9 @@ class BattleView:
         remaining = 0 if self.game.is_over else (1 - progress) ** 2
         x = self.width - 99
         step, first_y = 77, 802
-        rail = (x - 65, first_y - step * (len(order) - 1) - 44, x + 65, first_y + 44)
-        self.rectangle(rail, (23, 31, 41))
-        self.rectangle(rail, (65, 79, 95), False)
+        rail = (x - 65, first_y - step * (len(order) - 1) - 44, x + 65, 906)
+        self.panel(rail)
+        self.centered_label(x, 877, "행동 순서", 16, self.accent)
         # 뒤로 옮긴 초상화를 먼저 그려 아직 위로 이동 중인 기물과 겹치지 않게 한다.
         slots = sorted(range(len(order)), key=lambda index: self._stack_from[index] >= index)
         for index in slots:
@@ -479,9 +495,8 @@ class BattleView:
 
     def draw_turn_portrait(self, piece, x, y, active, stunned, alive) -> None:
         bounds = (x - 42, y - 33, x + 42, y + 33)
-        self.rectangle(bounds, (37, 48, 61) if active else (29, 38, 49))
         color = self.team_color(piece.team)
-        self.rectangle(bounds, color, False)
+        self.panel(bounds, color, selected=active)
         if active:
             self.rectangle((x - 47, y - 37, x + 47, y + 37), self.accent, False)
         self.portrait(piece, x, y + 5, 68, 51, grayscale=stunned or not alive)
@@ -668,11 +683,13 @@ class BattleView:
             return
         progress = self.action_panel_progress(self.game)
         mode = self.game.action_mode
-        self.rectangle(self.action_panel, (23, 31, 41))
+        self.panel(self.action_panel)
         if mode is None:
             self.draw_action_button(self.attack_button, "공격", self.blue, 32)
             self.draw_action_button(self.move_button, "이동", (94, 177, 166), 32,
                                     bool(self.game.legal_moves) and not self.game.redraw_pending)
+            self.centered_label(772, 116, "범위 확인 후 스킬 사용", 16, self.muted)
+            self.centered_label(1414, 116, "초록 칸을 눌러 이동", 16, self.muted)
             if self.game.card_draw is not None:
                 image = self.card_back if revealing else self.card_faces[self.game.card_draw.suit]
                 image.draw(*self.menu_card)
@@ -687,13 +704,12 @@ class BattleView:
         if progress < 1:
             left, bottom, right, top = self.action_panel
             self.rectangle((left + 1, bottom + 1, right - 1, top - 1 - int((top - bottom - 2) * progress)),
-                           (23, 31, 41))
+                           self.background)
 
     def draw_ai_actions(self, difficulty: str) -> None:
         left, bottom, right, top = self.action_panel
         center = (left + right) // 2
-        self.rectangle(self.action_panel, (23, 31, 41))
-        self.rectangle(self.action_panel, (65, 79, 95), False)
+        self.panel(self.action_panel, self.red)
         self.centered_label(center, top - 45, f"홍팀 AI · {difficulty}", 26, self.red)
         status = self.game.message
         if self.game.selected_skill is not None:
@@ -703,11 +719,7 @@ class BattleView:
         self.centered_label(center, bottom + 46, status, 18, self.muted)
 
     def draw_action_button(self, bounds, title, border, size, enabled=True) -> None:
-        left, bottom, right, top = bounds
-        self.rectangle(bounds, (36, 50, 65) if enabled else (29, 38, 49))
-        self.rectangle(bounds, border if enabled else (84, 101, 119), False)
-        self.centered_label((left + right) // 2, (bottom + top) // 2,
-                            title, size, self.text if enabled else self.muted)
+        ArenaTheme.button(self, bounds, title, border, size, enabled)
 
     def draw_skills(self, revealing: bool = False) -> None:
         if not self.game.skills:
@@ -718,8 +730,8 @@ class BattleView:
             x = bounds[0] + 14
             selected = self.game.selected_skill == slot
             unavailable = self.game.skill_unavailable(slot)
-            self.rectangle(bounds, (29, 57, 84) if selected else (29, 38, 49))
-            self.rectangle(bounds, self.blue if selected else (84, 101, 119), False)
+            self.panel(bounds, self.accent if slot == 2 else self.blue, selected=selected, enabled=unavailable is None)
+            self.rectangle((x, 176, bounds[2] - 14, 177), ArenaTheme.rim)
             draw = self.game.card_draw if slot == 0 else None
             if draw is not None:
                 self.draw_card_skill(bounds, draw.suit, skill, revealing, unavailable)
@@ -744,7 +756,7 @@ class BattleView:
             return
         self.label(x, 174, f"{suit.label} A", 16, self.accent)
         if suit is Suit.HEART:
-            detail = "자신 10% 회복 · 인접 피해 40" if self.game.current.hero else "인접 아군 HP 10% 회복"
+            detail = f"자신 10% 회복 · 피해 {skill.damage}" if self.game.current.hero else "인접 아군 HP 10% 회복"
         elif suit is Suit.CLUB:
             detail = "내 진영 빈 칸 이동" if self.game.current.hero else "아군과 위치 교환"
         else:
@@ -781,6 +793,7 @@ class BattleView:
         face.draw(round(x), round(y), max(2, round(width * abs(cos(pi * turn)))), round(height))
 
     def draw_details(self) -> None:
+        self.panel((24, 47, 444, 253))
         if self.game.is_over:
             blue = sum(piece.team is Team.BLUE for piece in self.game.board.living_pieces)
             red = len(self.game.board.living_pieces) - blue
@@ -794,8 +807,9 @@ class BattleView:
         self.label(x, 196, f"{piece.identifier}  {piece.name}", 26, self.team_color(piece.team))
         if piece.character_id == "assassin" or self.game.final_battle:
             self.label(x, 67, "정면 →" if piece.facing > 0 else "정면 ←", 16, self.muted)
-        pico2d.draw_circle(124, 144, 86, 30, 43, 56, filled=True)
-        pico2d.draw_circle(124, 144, 86, *self.team_color(piece.team), filled=False)
+        pico2d.draw_circle(124, 144, 76, *self.background, filled=True)
+        pico2d.draw_circle(124, 144, 77, *self.accent, filled=False)
+        pico2d.draw_circle(124, 144, 73, *self.team_color(piece.team), filled=False)
         self.portrait(piece, 124, 144, 139, 148)
         self.label(x, 160, f"{piece.job.value} / {self.movement_labels[piece.job]}", 18)
         self.label(x, 138, f"{self.game.cell_name(piece.position)} / 이동 가능 {len(self.game.legal_moves)}칸",
@@ -806,8 +820,7 @@ class BattleView:
         if not lines or self.game.is_over:
             return
         color = (213, 176, 246) if not piece.passive_used or piece.shield else self.muted
-        self.rectangle(self.passive_icon, (54, 42, 73))
-        self.rectangle(self.passive_icon, color, False)
+        self.panel(self.passive_icon, color, button=True)
         self.centered_label(286, 107, "◆ 패시브", 16, color)
         if self.passive_hovered:
             left, bottom = 228, 238
@@ -815,8 +828,7 @@ class BattleView:
             rows = (*lines, status) if status else lines
             top = bottom + 16 + 24 * len(rows)
             bounds = (left, bottom, left + 338, top)
-            self.rectangle(bounds, (26, 25, 43))
-            self.rectangle(bounds, color, False)
+            self.panel(bounds, color)
             for i, line in enumerate(rows):
                 self.label(left + 14, top - 20 - i * 24, line, 16, color if line == status else self.text)
 
@@ -830,7 +842,7 @@ class BattleView:
             self._notice_index += 1
             self._notice_until = now + 2.2
         if now < self._notice_until:
-            self.rectangle((616, 246, 1516, 284), (50, 38, 66))
+            self.panel((616, 246, 1516, 284), self.accent)
             kind, text = messages[self._notice_index]
             self.label(632, 265, f"{kind}  {text}", 18, (236, 202, 255))
 
@@ -842,18 +854,17 @@ class BattleView:
     def draw_revival_choices(self) -> None:
         piece = self.game.revival_pending
         bounds = (580, 442, 1240, 706)
-        self.rectangle(bounds, (29, 24, 46))
-        self.rectangle(bounds, self.accent, False)
+        self.panel(bounds, self.accent)
         self.label(603, 673, f"{piece.identifier} {piece.name} 부활 · 사용할 카드를 고르세요.", 22)
         for slot, suit in enumerate(Suit):
             left, bottom, right, top = self.revival_card_bounds(slot)
             card_bounds = (left, bottom, right, top)
-            self.rectangle(card_bounds, (49, 39, 66))
-            self.rectangle(card_bounds, self.muted, False)
+            self.panel(card_bounds, self.accent)
             self.card_faces[suit].draw((left + right) // 2, 565, 80, 112)
             self.centered_label((left + right) // 2, 489, f"{suit.label} A", 18, self.accent)
 
     def draw_footer(self, revealing: bool = False, action_text: str | None = None) -> None:
+        self.panel((450, 10, 1730, 78))
         color = self.red if self.game.failed and not revealing else self.text
         message = "카드를 뽑습니다." if revealing else self.game.message
         if action_text is not None:

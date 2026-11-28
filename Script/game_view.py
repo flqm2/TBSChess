@@ -13,6 +13,7 @@ from prototype import ActionMode, Prototype
 from tutorial_view import TutorialOverlay
 from pause_menu import PauseMenu
 from pico2d import pico2d
+from ui_theme import ArenaTheme
 
 
 class GameView(BattleView):
@@ -20,7 +21,7 @@ class GameView(BattleView):
     deployment_confirm_button = (1360, 187, 1726, 249)
     back_button = (1360, 110, 1726, 172)
     menu_back_button = (1690, 993, 1836, 1050)
-    difficulty_back_button = (760, 190, 1160, 250)
+    difficulty_back_button = (1110, 208, 1780, 268)
 
     def __init__(self, controller: GameController, *, music=None):
         super().__init__()
@@ -34,8 +35,8 @@ class GameView(BattleView):
 
     @staticmethod
     def menu_button_bounds(index):
-        left = 230 + index * 500
-        return left, 350, left + 460, 650
+        bottom = 656 - index * 178
+        return 1110, bottom, 1780, bottom + 150
 
     def go_back(self) -> bool:
         if self.controller.tutorial is not None:
@@ -274,17 +275,21 @@ class GameView(BattleView):
             return
         self.draw_arena()
         if self.controller.stage is Stage.SELECTION:
-            self.rectangle((0, 0, self.width - 1, self.height - 1), self.background, alpha=150)
+            self.rectangle((0, 0, self.width - 1, self.height - 1), self.background, alpha=105)
         else:
             self.shade_arena_hud(929, 255)
-        self.label(94, 1020, "전략 RPG 체스", 32)
-        self.label(1360, 1020, "선택 → 배치 → 전투", 22, self.accent)
+        self.panel((78, 930 if self.controller.stage is Stage.SELECTION else 985, 1842, 1068))
+        self.label(104, 1030, "전략 RPG 체스", 32)
+        self.label(1312, 1030, "01 편성   /   02 배치   /   03 전투", 18, self.accent)
+        self.panel((78, 24, 1308, 78))
         if self.controller.stage is Stage.SELECTION:
+            self.panel((78, 105, 1308, 163))
             self.draw_selection()
-            self.draw_action_button(self.menu_back_button, "메뉴로", self.muted, 20)
+            self.draw_action_button(self.menu_back_button, "타이틀로", self.muted, 20)
         else:
             self.draw_deployment()
-        self.label(94, 134, self.controller.message, 20,
+            self.panel((78, 91, 1308, 142))
+        self.label(94, 134 if self.controller.stage is Stage.SELECTION else 116, self.controller.message, 20,
                    self.red if self.controller.failed else self.text)
 
     @property
@@ -295,50 +300,64 @@ class GameView(BattleView):
 
     def draw_menu(self) -> None:
         self.draw_arena()
-        self.rectangle((0, 0, self.width - 1, self.height - 1), self.background, alpha=180)
-        self.centered_label(960, 885, "TBS CHESS", 46, self.accent)
+        self.rectangle((0, 0, self.width - 1, self.height - 1), self.background, alpha=75)
+        for left in range(0, 1100, 44):
+            alpha = round(145 * (1 - left / 1100) ** .65)
+            self.rectangle((left, 0, left + 43, self.height - 1), self.background, alpha=alpha)
         difficulty = self.controller.stage is Stage.DIFFICULTY
-        self.centered_label(960, 810, "난이도 선택" if difficulty else "전략 RPG 체스", 32)
+        pico2d.draw_circle(540, 816, 67, *ArenaTheme.rim, filled=False)
+        pico2d.draw_circle(540, 816, 60, *self.accent, filled=False)
+        ArenaTheme.crystal(self, 540, 816, 45)
+        self.centered_label(540, 701, "난이도 선택" if difficulty else "TBS CHESS", 64 if difficulty else 72, self.accent)
+        self.centered_label(540, 634, "전투의 강도를 선택하세요" if difficulty else "전략 RPG 체스", 32)
+        self.centered_label(540, 577, "한 수의 선택이, 전장의 운명을 바꾼다", 20, self.muted)
+        ArenaTheme.rule(self, 182, 898, 525)
+        for index, character_index in enumerate((1, 0, 3)):
+            character = CHARACTERS[character_index]
+            x = 326 + index * 214
+            self.panel((x - 82, 251, x + 82, 286), self.accent)
+            self.character_animations.draw_idle(self._selection_pieces[character_index], x, 284, 172, monotonic())
+            self.centered_label(x, 268, character.name, 16, self.muted)
+        self.label(1110, 887, "출전 준비" if difficulty else "여정을 시작하세요", 26, self.accent)
         if difficulty:
-            entries = (("쉬움", "준비 중", False), ("보통", "노멀 AI와 대결합니다", True),
+            entries = (("쉬움", "준비 중", False), ("보통", "노멀 AI와 전투합니다", True),
                        ("어려움", "준비 중", False))
         else:
-            entries = (("난이도 선택", "난이도를 고르고 전투를 시작하세요", True),
-                       ("기물 확인", "스킬과 영웅화를 직접 확인하세요", True),
-                       ("튜토리얼", "기물 선택부터 승리까지 직접 배워보세요", True))
+            entries = (("전투 시작", "기물을 편성하고 전장에 배치합니다", True),
+                       ("기물 도감", "각 기물의 능력과 움직임을 살펴봅니다", True),
+                       ("튜토리얼", "기물 선택부터 첫 승리까지 배워봅니다", True))
         for index, (title, description, enabled) in enumerate(entries):
             bounds = self.menu_button_bounds(index)
             left, bottom, right, top = bounds
-            center = (left + right) // 2
-            color = (self.accent if difficulty else self.blue) if enabled else self.muted
-            self.rectangle(bounds, (28, 42, 56) if enabled else (27, 32, 40))
-            self.rectangle(bounds, color if enabled else (65, 75, 88), False)
-            self.centered_label(center, top - 57, f"0{index + 1}", 22, color)
-            self.centered_label(center, bottom + 158, title, 32, self.text if enabled else self.muted)
-            self.centered_label(center, bottom + 99, description, 18, self.muted)
+            pointer = getattr(self, "_pointer", None)
+            hover = enabled and pointer is not None and left <= pointer[0] <= right and bottom <= pointer[1] <= top
+            self.panel(bounds, self.blue if index != 2 else self.accent, selected=hover, enabled=enabled, button=True)
+            self.label(left + 30, bottom + 79, f"0{index + 1}", 26, self.accent if enabled else self.muted)
+            self.rectangle((left + 88, bottom + 28, left + 89, top - 28), ArenaTheme.rim)
+            self.label(left + 118, bottom + 96, title, 32, self.text if enabled else self.muted)
+            self.label(left + 118, bottom + 51, description, 18, self.muted)
             if enabled:
-                self.centered_label(center, bottom + 44, "선택하기" if difficulty else "확인하기", 20, color)
-        self.centered_label(960, 295, self.controller.message, 20, self.muted)
+                self.label(right - 46, bottom + 79, ">", 26, self.accent)
+        self.label(180, 178, self.controller.message, 18, self.muted)
         if difficulty:
-            self.draw_action_button(self.difficulty_back_button, "메뉴로 돌아가기", self.muted, 22)
-        self.label(94, 52, "Esc  메뉴로 돌아가기" if difficulty else "Esc  종료", 16, self.muted)
+            self.draw_action_button(self.difficulty_back_button, "타이틀로 돌아가기", self.muted, 22)
+        self.label(94, 52, "Esc  타이틀로 돌아가기" if difficulty else "Esc  종료", 16, self.muted)
 
     def button(self, bounds, title, enabled=True):
-        self.rectangle(bounds, (46, 64, 77) if enabled else (31, 39, 49))
-        self.rectangle(bounds, self.blue if enabled else (70, 82, 96), False)
-        self.centered_label((bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2, title, 20,
-                            self.text if enabled else self.muted)
+        self.draw_action_button(bounds, title, self.blue, 20, enabled)
 
     def draw_selection(self):
         selected = self.controller.roster.selected
         now = monotonic()
-        self.label(94, 962, "캐릭터 6종 중 4기 선택 · 선택 순서가 행동 순서가 됩니다", 20, self.muted)
+        self.panel((1328, 240, 1730, 884), self.accent)
+        self.label(104, 962, "함께할 4기를 선택하세요 · 선택 순서대로 행동합니다", 20, self.muted)
         for index, character in enumerate(CHARACTERS):
             bounds = self.character_bounds(index)
             x, y = bounds[:2]
             chosen = character in selected
-            self.rectangle(bounds, (31, 48, 59) if chosen else (27, 35, 46))
-            self.rectangle(bounds, self.blue if chosen else (65, 79, 95), False)
+            self.panel(bounds, self.blue if chosen else self.accent, selected=chosen)
+            ArenaTheme.rule(self, x + 22, x + 354, y + 235)
+            self.rectangle((x + 72, y + 57, x + 304, y + 67), self.blue if chosen else ArenaTheme.rim, alpha=75)
             self.label(x + 22, y + 291, character.name, 26)
             self.label(x + 22, y + 252, f"{character.job.value}  /  {self.movement_labels[character.job]}", 18, self.muted)
             if chosen:
@@ -358,7 +377,7 @@ class GameView(BattleView):
         self.label(1603, 847, f"{len(selected)} / 4", 26, self.accent)
         for index in range(4):
             y = 756 - index * 96
-            self.rectangle((1360, y - 36, 1684, y + 38), (27, 35, 46))
+            self.panel((1360, y - 36, 1684, y + 38), self.blue if index < len(selected) else ArenaTheme.rim)
             character = selected[index] if index < len(selected) else None
             self.label(1380, y + 12, f"{index + 1:02}  {character.name if character else '선택 대기'}", 22,
                        self.text if character else self.muted)
@@ -372,14 +391,13 @@ class GameView(BattleView):
 
     def draw_deployment(self):
         deployment = self.controller.deployment
-        self.label(94, 994, "왼쪽 진영에 4기 배치 · 상단 기물이나 배치된 기물을 눌러 위치 수정", 20, self.muted)
+        self.label(104, 1000, "왼쪽 진영에 4기 배치 · 상단 기물이나 배치된 기물을 눌러 위치 수정", 20, self.muted)
         for index, character in enumerate(deployment.selected):
             bounds = self.deployment_slot_bounds(index)
             x, bottom, _, top = bounds
             y = (bottom + top) // 2
             active = index == deployment.active_index
-            self.rectangle(bounds, (36, 47, 60) if active else (26, 34, 45))
-            self.rectangle(bounds, self.accent if active else (65, 79, 95), False)
+            self.panel(bounds, self.accent if active else self.blue, selected=active)
             self.label(x + 18, y, f"청{index + 1} {character.name}", 22, self.blue)
             cell = deployment.positions[index]
             self.label(x + 285, y, Prototype.cell_name(cell) if cell is not None else "미배치", 18, self.muted)
@@ -387,7 +405,9 @@ class GameView(BattleView):
         current = next((p for p in board.pieces if p.identifier == f"청{deployment.active_index + 1}"), None)
         self.draw_board(board=board, current=current, area_action="배치")
         character = deployment.selected[deployment.active_index]
-        self.portrait(character, 169, 203, 136, 126)
+        self.panel((78, 147, 820, 272), self.blue)
+        self.panel((864, 150, 1320, 272), self.red)
+        self.portrait(character, 169, 203, 118, 108)
         self.label(258, 241, f"청{deployment.active_index + 1} {character.name}", 22, self.blue)
         self.label(258, 204, f"{character.job.value}  /  {self.movement_labels[character.job]}", 18)
         self.label(258, 170, f"배치 완료  {len(deployment.players)} / 4", 18, self.accent)

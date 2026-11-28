@@ -34,6 +34,8 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
     """종료 요청이면 False를 반환한다."""
     if event.type == pico2d.SDL_QUIT:
         return False
+    if event.type == pico2d.SDL_MOUSEMOTION:
+        view.point_at(event.x, event.y)
     if view.pause_menu.visible:
         if event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
             view.pause_menu.close()
@@ -68,8 +70,6 @@ def handle_event(event, game: GameController, view: GameView) -> bool:
         if event.key == pico2d.SDLK_RETURN and game.stage in (Stage.SELECTION, Stage.DEPLOYMENT):
             view.play_sound("ui_click")
             game.confirm()
-    elif event.type == pico2d.SDL_MOUSEMOTION:
-        view.point_at(event.x, event.y)
     return True
 
 

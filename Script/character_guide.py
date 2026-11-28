@@ -75,13 +75,12 @@ class CharacterGuideView(AnimationTestView):
 
     def draw(self) -> None:
         self.draw_scene(913, 244)
-        self.label(96, 1048, "기물 확인", 32)
+        self.label(96, 1048, "기물 도감", 32)
         self.draw_action_button(self.back_button, "메뉴로 돌아가기", self.muted, 20)
         for index, character in enumerate(CHARACTERS):
             left, bottom, right, top = bounds = self.button_bounds(index, 934, 1016)
             color = self.accent if character is self.selected else self.muted
-            self.rectangle(bounds, (31, 43, 57))
-            self.rectangle(bounds, color, False)
+            self.panel(bounds, color, selected=character is self.selected)
             self.portrait(character, left + 58, (bottom + top) // 2, 74, 76)
             self.label(left + 110, (bottom + top) // 2, character.name, 26, color)
 
@@ -105,7 +104,7 @@ class CharacterGuideView(AnimationTestView):
             self.draw_card_reveal()
 
     def draw_ability_details(self) -> None:
-        self.rectangle((42, 290, 389, 828), (23, 31, 41), alpha=240)
+        self.panel((42, 290, 389, 828), self.accent)
         self.portrait(self.selected, 211, 733, 142, 142)
         self.centered_label(211, 634, self.selected.name, 26, self.accent)
         self.label(64, 592, f"{self.selected.job.value} · {self.movement_labels[self.selected.job]}", 18)
@@ -120,7 +119,7 @@ class CharacterGuideView(AnimationTestView):
         for slot, skill in enumerate(self.preview_skills):
             bounds = self.ability_bounds(slot)
             top = bounds[3]
-            self.rectangle(bounds, (23, 31, 41), alpha=240)
+            self.panel(bounds, self.accent if slot == 2 else self.blue)
             self.label(1616, top - 29, skill.name, 22, self.accent if slot == 2 else self.blue)
             self.label(1616, top - 62, "영웅 스킬" if slot == 2 else f"스킬 {slot + 1}", 16, self.muted)
             if skill.damage:

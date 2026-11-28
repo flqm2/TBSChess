@@ -84,7 +84,7 @@ class TutorialOverlay:
             "complete": ("승리! 튜토리얼 완료", (
                 "기물 선택 → 배치 → 이동 → 공격 → 처치 → 영웅화 → 최종전을 모두 진행했습니다.",
                 "실제 경기에서는 상대도 매 차례 행동합니다. 공격 범위와 다음 차례를 함께 확인하세요.",
-                "시작 메뉴의 난이도 선택 → 보통에서 본 경기를 시작할 수 있습니다."), "메뉴로 돌아가기"),
+                "타이틀의 전투 시작 → 보통에서 본 경기를 시작할 수 있습니다."), "타이틀로 돌아가기"),
         }
         title, lines, button = pages[tutorial.step]
         return title, lines, (), button
@@ -96,8 +96,7 @@ class TutorialOverlay:
             view.dim()
             for bounds in highlights:
                 cls.outline(view, bounds)
-            view.rectangle((440, 390, 1480, 742), (23, 33, 47))
-            view.rectangle((440, 390, 1480, 742), view.accent, False)
+            view.panel((440, 390, 1480, 742), view.accent)
             view.label(478, 700, title, 26, view.accent)
             for index, line in enumerate(lines):
                 view.label(478, 646 - index * 39, line, 20)
@@ -114,8 +113,7 @@ class TutorialOverlay:
                 "final_reply": "홍팀 선공 · 상대의 공격이 끝나면 청팀 차례입니다.",
                 "final": "공격 → 첫 번째 스킬을 두 번 클릭해 마지막 적을 처치하세요.",
             }
-            view.rectangle((410, 844, 1630, 902), (23, 33, 47), alpha=242)
-            view.rectangle((410, 844, 1630, 902), view.accent, False)
+            view.panel((410, 844, 1630, 902), view.accent)
             view.label(430, 873, "튜토리얼  ·  " + hints[tutorial.step], 18, view.accent)
             if tutorial.practice:
                 battle = tutorial.battle

@@ -82,8 +82,7 @@ class DiceView:
         x, y = view.width // 2, view.height // 2
         bounds = (x - 316, y - 154, x + 316, y + 171)
         view.dim()
-        view.rectangle(bounds, (29, 40, 54))
-        view.rectangle(bounds, view.accent, False)
+        view.panel(bounds, view.accent)
         view.centered_label(x, y + 127, "선후공 결정", 32)
         for offset, team, value in ((-123, Team.BLUE, blue), (123, Team.RED, red)):
             view.centered_label(x + offset, y + 65, team.value, 22, view.team_color(team))

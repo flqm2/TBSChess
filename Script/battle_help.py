@@ -53,10 +53,8 @@ class BattleHelp:
         x, y = self.x, self.y
         right, top = x + self.width, y + self.height
         bounds = (x, y, right, top)
-        view.rectangle((x + 8, y - 8, right + 8, top - 8), (8, 12, 18))
-        view.rectangle(bounds, (24, 32, 44))
-        view.rectangle((x, top - 81, right, top), (36, 49, 65))
-        view.rectangle(bounds, self.border, False)
+        view.panel(bounds, view.accent)
+        view.rectangle((x + 18, top - 81, right - 18, top - 80), view.accent, alpha=120)
         view.label(x + 30, top - 40, "전투 도움말", 32)
         view.draw_action_button(self.close_button, "×", view.muted, 26)
         view.label(x + 30, y + 540, "기물을 선택하면 현재 위치에서 닿는 기본 공격 범위를 합쳐 보여줍니다.",
@@ -69,7 +67,7 @@ class BattleHelp:
             row = self.row_bounds(index)
             selected = index == self.selected
             team_color = view.team_color(piece.team)
-            view.rectangle(row, (36, 66, 91) if selected else (30, 41, 55))
+            view.panel(row, team_color, selected=selected)
             view.rectangle((row[0], row[1], row[0] + 3, row[3]), team_color)
             if selected:
                 view.rectangle(row, team_color, False)

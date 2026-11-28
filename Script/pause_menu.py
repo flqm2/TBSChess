@@ -4,6 +4,7 @@ from pico2d import pico2d
 
 from background_music import BackgroundMusic
 from game_clock import clock as scene_clock
+from ui_theme import ArenaTheme
 
 
 class PauseMenu:
@@ -63,9 +64,9 @@ class PauseMenu:
 
     def draw(self, view):
         view.dim()
-        view.rectangle(self.bounds, (23, 33, 47))
-        view.rectangle(self.bounds, view.accent, False)
+        view.panel(self.bounds, view.accent)
         view.centered_label(960, 751, "일시정지", 32, view.accent)
+        ArenaTheme.rule(view, 700, 1242, 716)
         view.label(700, 677, "음악 음량", 22)
         view.label(1178, 677, f"{self.music.volume_percent}%", 22, view.blue)
         view.draw_action_button(self.minus_button, "-", view.muted, 26)
