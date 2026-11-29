@@ -151,6 +151,7 @@ class GameController:
     def complete_deployment_roll(self) -> None:
         if self.stage is Stage.DEPLOYMENT and not (self.tutorial and self.tutorial.modal):
             self.deployment.complete_roll()
+            self.failed = False
             self.deployment_message()
 
     def place_enemy(self) -> None:

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Script"))
 
 from battle_view import BattleView
 from cards import BoxStep, CardDraw, Suit
-from character_data import CHARACTERS
+from character_data import CHARACTERS, CHARACTER_BY_ID
 from character_guide import CharacterGuideView
 from game_controller import GameController, Stage
 from game_view import GameView
@@ -26,10 +26,12 @@ from tutorial_view import TutorialOverlay
 from sound_effects import SoundEffects
 from background_music import BackgroundMusic
 from dice_view import DiceView
-from prototype import Hit, SkillCast
+from prototype import Hit, SkillCast, Prototype
 from pause_menu import PauseMenu
 from game_clock import GameClock
 from deployment import Deployment
+from ai_controller import AIAction, AIController, NormalPolicy
+from turn_manager import TurnManager
 
 
 def click_center(view, bounds):
@@ -276,6 +278,104 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(d.count, 1)
         self.assertIs(d.current_team, Team.BLUE)
         self.assertEqual(len(d.enemies), 1)
+
+
+class NormalAITests(unittest.TestCase):
+    def battle(self, character, cell, *, blues=(("slayer", (0, 1)), ("warrior", (0, 3))), ally=(7, 3)):
+        red = CHARACTER_BY_ID[character].create_piece(Team.RED, 1, cell)
+        friend = CHARACTER_BY_ID["warrior"].create_piece(Team.RED, 2, ally)
+        enemies = tuple(CHARACTER_BY_ID[key].create_piece(Team.BLUE, i, pos)
+                        for i, (key, pos) in enumerate(blues, 1))
+        battle = Prototype((red, friend, *enemies))
+        battle.turns = TurnManager((red, *enemies, friend))
+        battle._draw_turn_card()
+        return battle
+
+    def test_archer_moves_into_real_range_instead_of_toward_enemy_body(self):
+        battle = self.battle("archer", (4, 1))
+        policy = NormalPolicy()
+        action = policy.choose(battle)
+        self.assertIn(action.destination, ((5, 0), (5, 2)))
+        board, mover = policy.project(battle.board, battle.current, action.destination)
+        self.assertGreater(max(policy.attack_score(battle, board, mover, s) or 0
+                               for s in battle.skills[:2]), 0)
+
+    def test_safe_frontline_holds_and_ai_wait_completes_turn(self):
+        battle = self.battle("slayer", (4, 1))
+        policy = NormalPolicy()
+        self.assertEqual(policy.choose(battle), AIAction())
+        controller = AIController(policy)
+        current = battle.current
+        controller.update(battle, 0)
+        self.assertIs(battle.current, current)
+        controller.update(battle, 1)
+        self.assertIsNot(battle.current, current)
+        self.assertEqual(current.position, (4, 1))
+        self.assertIn("대기", battle.history[0])
+
+    def test_dangerous_square_is_abandoned_for_safe_square(self):
+        battle = self.battle("warrior", (6, 1), blues=(("archer", (1, 1)), ("slayer", (0, 3))))
+        battle.current.current_hp = 20
+        policy = NormalPolicy()
+        self.assertGreater(policy.risk(battle, battle.board, battle.current), 0)
+        action = policy.choose(battle)
+        self.assertIn(action.destination, battle.legal_moves)
+        board, mover = policy.project(battle.board, battle.current, action.destination)
+        self.assertEqual(policy.risk(battle, board, mover), 0)
+
+    def test_path_goes_around_ally_and_does_not_move_back(self):
+        battle = self.battle("slayer", (6, 1), blues=(("slayer", (3, 1)), ("warrior", (0, 3))), ally=(5, 1))
+        policy = NormalPolicy()
+        visited = [battle.current.position]
+        for _ in range(4):
+            action = policy.choose(battle)
+            if action.skill_slot is not None:
+                break
+            self.assertIsNotNone(action.destination)
+            self.assertIn(action.destination, battle.legal_moves)
+            self.assertNotIn(action.destination, visited)
+            battle.current.position = action.destination
+            visited.append(action.destination)
+        self.assertGreater(len(visited), 2)
+        self.assertIsNotNone(policy.choose(battle).skill_slot)
+
+    def test_attack_priority_and_friendly_fire_are_scored(self):
+        battle = self.battle("slayer", (4, 1), blues=(("slayer", (3, 1)), ("warrior", (0, 3))))
+        self.assertIsNotNone(NormalPolicy().choose(battle).skill_slot)
+        battle = self.battle("assassin", (6, 1), ally=(5, 1))
+        battle.board.pieces[1].current_hp = 1
+        policy = NormalPolicy()
+        self.assertLess(policy.attack_score(battle, battle.board, battle.current, battle.skills[1]), 0)
+        self.assertNotEqual(policy.choose(battle).skill_slot, 1)
+
+    def test_gambler_heals_and_redraws_unhelpful_cards(self):
+        battle = self.battle("cardmaster", (6, 1), ally=(5, 1))
+        battle.card_draw = CardDraw(Suit.HEART)
+        battle.board.pieces[1].current_hp -= 50
+        self.assertEqual(NormalPolicy().choose(battle).skill_slot, 0)
+        battle.board.pieces[1].current_hp = battle.board.pieces[1].max_hp
+        self.assertEqual(NormalPolicy().choose(battle).skill_slot, 1)
+
+    def test_club_improves_both_pieces_and_chooses_target(self):
+        battle = self.battle("cardmaster", (4, 1), blues=(("slayer", (3, 1)), ("warrior", (2, 3))), ally=(7, 1))
+        battle.card_draw = CardDraw(Suit.CLUB)
+        controller = AIController(NormalPolicy())
+        self.assertEqual(controller.policy.choose(battle), AIAction(skill_slot=0, target_cell=(7, 1)))
+        caster = battle.current
+        controller.update(battle, 0)
+        controller.update(battle, 1)
+        self.assertTrue(battle.card_target_pending)
+        controller.update(battle, 2)
+        self.assertEqual(caster.position, (7, 1))
+        self.assertEqual(battle.board.pieces[1].position, (4, 1))
+        self.assertIsNot(battle.current, caster)
+
+    def test_choose_does_not_change_live_board_or_piece_state(self):
+        battle = self.battle("archer", (4, 1))
+        before = [(p.position, p.current_hp, p.facing, dict(p.marks), p.shield) for p in battle.board.pieces]
+        NormalPolicy().choose(battle)
+        self.assertEqual(before, [(p.position, p.current_hp, p.facing, dict(p.marks), p.shield)
+                                  for p in battle.board.pieces])
 
 
 class TutorialFlowTests(unittest.TestCase):
