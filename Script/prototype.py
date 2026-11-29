@@ -58,7 +58,8 @@ class ActionMode(Enum):
 
 
 class Prototype:
-    def __init__(self, pieces: Iterable[Piece], *, animate_skills: bool = False):
+    def __init__(self, pieces: Iterable[Piece], *, animate_skills: bool = False,
+                 initiative: InitiativeRoll | None = None):
         self.board = Board(pieces)
         self.movement = MovementRules(self.board)
         self.failed = False
@@ -93,7 +94,7 @@ class Prototype:
             blue = [piece for piece in self.board.pieces if piece.team is Team.BLUE]
             red = [piece for piece in self.board.pieces if piece.team is Team.RED]
             if blue and red:
-                self.opening_initiative = roll_initiative()
+                self.opening_initiative = initiative or roll_initiative()
             first, second = blue, red
             if self.opening_initiative and self.opening_initiative.first_team is Team.RED:
                 first, second = red, blue

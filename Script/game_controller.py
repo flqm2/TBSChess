@@ -4,7 +4,7 @@ from enum import Enum
 
 from ai_controller import AIController, NormalPolicy
 from deployment import Deployment
-from piece import Piece
+from piece import Piece, Team
 from prototype import Prototype
 from roster import RosterSelection
 from tutorial import Tutorial
@@ -93,19 +93,20 @@ class GameController:
                 return
             self.deployment = Deployment(self.roster.selected)
             self.stage = Stage.DEPLOYMENT
-            self.message = "청1 기물을 배치할 왼쪽 진영의 빈 칸을 클릭하세요."
+            self.message = "주사위로 선배치 진영을 정합니다. 이후 한 기씩 번갈아 배치합니다."
             if self.tutorial is not None:
                 self.tutorial.explain_ui(self.roster.selected)
         elif self.stage is Stage.DEPLOYMENT:
             if not self.deployment.ready:
-                self.message, self.failed = "선택한 4기를 모두 배치해야 시작할 수 있습니다.", True
+                self.message, self.failed = "주사위 결과에 따라 양측 4기를 모두 배치해야 시작할 수 있습니다.", True
                 return
             self.start_battle((*self.deployment.players, *self.deployment.enemies))
         self.failed = False
 
     def start_battle(self, pieces: tuple[Piece, ...]) -> None:
         self.battle = (self.tutorial.begin(pieces) if self.tutorial is not None
-                       else Prototype(pieces, animate_skills=True))
+                       else Prototype(pieces, animate_skills=True,
+                                      initiative=self.deployment.initiative if self.deployment else None))
         self.stage = Stage.MOVEMENT
 
     def restart(self) -> bool:
@@ -144,7 +145,29 @@ class GameController:
         except ValueError as error:
             self.message, self.failed = str(error), True
             return
-        self.message = ("4기 배치 완료. 위치를 수정하거나 전투 시작을 누르세요."
-                        if self.deployment.ready else
-                        f"다음은 청{self.deployment.active_index + 1} 기물입니다. 빈 칸을 클릭하세요.")
+        self.deployment_message()
         self.failed = False
+
+    def complete_deployment_roll(self) -> None:
+        if self.stage is Stage.DEPLOYMENT and not (self.tutorial and self.tutorial.modal):
+            self.deployment.complete_roll()
+            self.deployment_message()
+
+    def place_enemy(self) -> None:
+        if self.stage is not Stage.DEPLOYMENT or (self.tutorial and self.tutorial.modal):
+            return
+        self.deployment.place_enemy()
+        self.failed = False
+        self.deployment_message()
+
+    def deployment_message(self) -> None:
+        deployment = self.deployment
+        if deployment.ready:
+            self.message = "양측 4기 배치 완료. 전투 시작을 누르세요."
+            if self.tutorial is not None:
+                self.confirm()
+        elif deployment.current_team is Team.RED:
+            self.message = f"홍팀 {len(deployment.enemies) + 1}번째 기물을 배치하고 있습니다."
+        elif deployment.current_team is Team.BLUE:
+            index = deployment.active_index
+            self.message = f"청{index + 1} {deployment.selected[index].name} · 왼쪽 A~D열의 빈 칸을 클릭하세요."

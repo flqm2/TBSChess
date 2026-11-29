@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+import random
 from itertools import permutations
 from pathlib import Path
 from collections import Counter
@@ -19,7 +20,7 @@ from game_controller import GameController, Stage
 from game_view import GameView
 from main import handle_event, music_scene
 from initiative import InitiativeRoll
-from piece import Team
+from piece import Job, Team
 from pico2d import pico2d
 from tutorial_view import TutorialOverlay
 from sound_effects import SoundEffects
@@ -34,6 +35,19 @@ from deployment import Deployment
 def click_center(view, bounds):
     left, bottom, right, top = bounds
     view.click((left + right) // 2, view.height - 1 - (bottom + top) // 2)
+
+
+def finish_deployment(game, view=None):
+    game.complete_deployment_roll()
+    cells = iter(((0, 0), (1, 1), (2, 2), (3, 3)))
+    while game.stage is Stage.DEPLOYMENT and not game.deployment.ready:
+        if game.deployment.current_team is Team.RED:
+            game.place_enemy()
+        elif view is None:
+            game.place(next(cells))
+        else:
+            x, y = view.cell_center(next(cells))
+            view.click(x, view.height - 1 - y)
 
 
 class StartMenuTests(unittest.TestCase):
@@ -97,9 +111,7 @@ class StartMenuTests(unittest.TestCase):
         self.game.confirm()
         for _ in range(6):
             click_center(self.view, TutorialOverlay.next_button)
-        for cell in ((0, 0), (1, 1), (2, 2), (3, 3)):
-            x, y = self.view.cell_center(cell)
-            self.view.click(x, self.view.height - 1 - y)
+        finish_deployment(self.game, self.view)
         self.assertEqual(self.game.stage, Stage.MOVEMENT)
         self.assertEqual(self.game.tutorial.step, "move_intro")
         click_center(self.view, TutorialOverlay.next_button)
@@ -163,8 +175,7 @@ class StartMenuTests(unittest.TestCase):
         self.assertTrue(self.key(pico2d.SDLK_ESCAPE))
         self.assertEqual(self.game.stage, Stage.SELECTION)
         self.game.confirm()
-        for cell in ((0, 0), (1, 0), (2, 0), (3, 0)):
-            self.game.place(cell)
+        finish_deployment(self.game)
         self.game.confirm()
         self.assertEqual(self.game.stage, Stage.MOVEMENT)
         self.assertEqual(len(self.game.battle.board.pieces), 8)
@@ -173,6 +184,98 @@ class StartMenuTests(unittest.TestCase):
         self.assertTrue(self.game.restart())
         self.assertEqual(self.game.stage, Stage.SELECTION)
         self.assertEqual(self.game.roster.selected, ())
+
+
+class DeploymentTests(unittest.TestCase):
+    def test_dice_gate_alternation_order_and_initial_initiative(self):
+        for first in Team:
+            roll = InitiativeRoll(((3, 3), (6, 1) if first is Team.BLUE else (1, 6)))
+            d = Deployment(CHARACTERS[:4], initiative=roll, rng=random.Random(12))
+            self.assertEqual(d.board.pieces, ())
+            with self.assertRaises(ValueError):
+                d.place((0, 0))
+            with self.assertRaises(ValueError):
+                d.place_enemy()
+            d.complete_roll()
+            for count, (team, index, character) in enumerate(d.order):
+                self.assertIs(d.current_team, team)
+                self.assertEqual(d.count, count)
+                if team is Team.BLUE:
+                    d.place((index, index))
+                    self.assertEqual(d.players[-1].character_id, character.identifier)
+                else:
+                    d.place_enemy()
+                    self.assertEqual(d.enemies[-1].character_id, character.identifier)
+            self.assertTrue(d.ready)
+            self.assertIsNone(d.current_team)
+            game = GameController()
+            game.deployment = d
+            game.stage = Stage.DEPLOYMENT
+            with patch("prototype.roll_initiative", side_effect=AssertionError("중복 추첨")):
+                game.confirm()
+            self.assertIs(game.battle.initiative, roll)
+            self.assertEqual(tuple((p.team, int(p.identifier[1:]) - 1) for p in game.battle.turns.order),
+                             tuple((team, index) for team, index, _ in d.order))
+
+    def test_blue_placement_bounds_occupancy_and_committed_order(self):
+        d = Deployment(CHARACTERS[:4], initiative=InitiativeRoll(((6, 1),)))
+        d.complete_roll()
+        for invalid in (None, (-1, 0), (4, 0), (0, 4)):
+            with self.assertRaises(ValueError):
+                d.place(invalid)
+        with self.assertRaises(ValueError):
+            d.select_slot(2)
+        d.place((0, 0))
+        with self.assertRaises(ValueError):
+            d.place((1, 1))
+        with self.assertRaises(ValueError):
+            d.select_slot(0)
+        d.place_enemy()
+        with self.assertRaises(ValueError):
+            d.place((0, 0))
+        self.assertEqual(d.positions, [(0, 0), None, None, None])
+
+    def test_random_rosters_positions_and_job_composition(self):
+        layouts, rosters = set(), set()
+        for seed in range(40):
+            d = Deployment(CHARACTERS[:4], initiative=InitiativeRoll(((6, 1),)), rng=random.Random(seed))
+            d.complete_roll()
+            for index in range(4):
+                d.place((index, index))
+                d.place_enemy()
+            self.assertEqual(Counter(p.job for p in d.enemies), {Job.MELEE: 2, Job.RANGED: 1, Job.JOKER: 1})
+            self.assertEqual(len({p.position for p in d.board.pieces}), 8)
+            self.assertTrue(all(d.board.in_territory(p.team, p.position) for p in d.board.pieces))
+            layouts.add(tuple(p.position for p in d.enemies))
+            rosters.add(tuple(p.character_id for p in d.enemies))
+        self.assertGreater(len(layouts), 30)
+        self.assertGreater(len(rosters), 10)
+
+    def test_view_waits_for_dice_and_places_only_one_enemy_per_turn(self):
+        game = GameController()
+        game.stage = Stage.DEPLOYMENT
+        d = game.deployment = Deployment(CHARACTERS[:4], initiative=InitiativeRoll(((1, 6),)))
+        view = object.__new__(GameView)
+        view.controller = game
+        view.pause_menu = SimpleNamespace(visible=False)
+        view.help_overlay = None
+        view.dice_view = Mock()
+        view.dice_view.showing.return_value = True
+        view.play_sound = Mock()
+        with patch("game_view.monotonic", return_value=10):
+            view.update()
+            self.assertEqual(d.count, 0)
+            self.assertTrue(d.roll_pending)
+            view.dice_view.showing.return_value = False
+            view.update()
+            self.assertFalse(d.roll_pending)
+            self.assertEqual(d.count, 0)
+        with patch("game_view.monotonic", return_value=11):
+            view.update()
+            view.update()
+        self.assertEqual(d.count, 1)
+        self.assertIs(d.current_team, Team.BLUE)
+        self.assertEqual(len(d.enemies), 1)
 
 
 class TutorialFlowTests(unittest.TestCase):
@@ -199,8 +302,7 @@ class TutorialFlowTests(unittest.TestCase):
                         game.confirm()
                         for _ in range(6):
                             tutorial.advance()
-                        for cell in ((0, 0), (1, 1), (2, 2), (3, 3)):
-                            game.place(cell)
+                        finish_deployment(game)
                         game.confirm()
                         battle = game.battle
                         tutorial.advance()
@@ -479,6 +581,7 @@ class PauseMenuTests(unittest.TestCase):
         self.game = GameController()
         deployment = Deployment(CHARACTERS[:4])
         deployment.positions[:] = [(0, 0), (1, 1), (2, 2), (3, 3)]
+        deployment.enemy_positions[:] = [(5, 0), (5, 2), (7, 1), (6, 3)]
         self.game.start_battle((*deployment.players, *deployment.enemies))
         self.view = object.__new__(GameView)
         self.view.controller = self.game

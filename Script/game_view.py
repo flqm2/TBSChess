@@ -32,6 +32,7 @@ class GameView(BattleView):
         self._selection_pieces = tuple(character.create_piece(Team.BLUE, i, (0, 0))
                                        for i, character in enumerate(CHARACTERS, 1))
         self._selection_started: dict[str, float] = {}
+        self._deployment_wait = None
 
     @staticmethod
     def menu_button_bounds(index):
@@ -107,6 +108,21 @@ class GameView(BattleView):
             return
         if self.controller.stage is Stage.GUIDE:
             self.guide.update()
+            return
+        if self.controller.stage is Stage.DEPLOYMENT:
+            deployment = self.controller.deployment
+            if deployment.roll_pending:
+                if self.dice_view.showing(deployment.initiative):
+                    return
+                self.controller.complete_deployment_roll()
+            if deployment.current_team is Team.RED:
+                key = deployment, deployment.count
+                wait = getattr(self, "_deployment_wait", None)
+                if wait is None or wait[0] != key:
+                    self._deployment_wait = key, monotonic() + .55
+                elif monotonic() >= wait[1]:
+                    self.controller.place_enemy()
+                    self.play_sound("move")
             return
         if self.controller.stage is Stage.MOVEMENT:
             battle = self.controller.battle
@@ -223,6 +239,8 @@ class GameView(BattleView):
                     self._selection_started.pop(character.identifier, None)
                     break
             return
+        if controller.deployment.roll_pending:
+            return
         if self.button_hit(self.deployment_confirm_button, x, screen_y):
             controller.confirm()
             return
@@ -242,8 +260,6 @@ class GameView(BattleView):
             controller.place(cell)
             if not controller.failed:
                 self.play_sound("move")
-                if tutorial is not None and controller.deployment.ready:
-                    controller.confirm()
 
     def draw(self) -> None:
         tutorial = self.controller.tutorial
@@ -256,6 +272,11 @@ class GameView(BattleView):
             self._draw_screen()
         if tutorial is not None and self.help_overlay is None:
             TutorialOverlay.draw(self, tutorial)
+        if (self.controller.stage is Stage.DEPLOYMENT
+                and self.controller.deployment.roll_pending
+                and not (tutorial and tutorial.modal)):
+            self.dice_view.showing(self.controller.deployment.initiative)
+            self.dice_view.draw_announcement(self, title="배치 순서 결정", first_label="선배치 · 첫 라운드 선공")
         if self.pause_menu.visible:
             self.pause_menu.draw(self)
 
@@ -391,28 +412,41 @@ class GameView(BattleView):
 
     def draw_deployment(self):
         deployment = self.controller.deployment
-        self.label(104, 1000, "왼쪽 진영에 4기 배치 · 상단 기물이나 배치된 기물을 눌러 위치 수정", 20, self.muted)
+        self.label(104, 1000, "주사위 선배치 · 선택 순서대로 한 기씩 교대 배치 · 배치 후 위치 고정", 20, self.muted)
         for index, character in enumerate(deployment.selected):
             bounds = self.deployment_slot_bounds(index)
             x, bottom, _, top = bounds
             y = (bottom + top) // 2
-            active = index == deployment.active_index
+            active = index == deployment.active_index and deployment.current_team is Team.BLUE
             self.panel(bounds, self.accent if active else self.blue, selected=active)
             self.label(x + 18, y, f"청{index + 1} {character.name}", 22, self.blue)
             cell = deployment.positions[index]
-            self.label(x + 285, y, Prototype.cell_name(cell) if cell is not None else "미배치", 18, self.muted)
+            self.label(x + 285, y, Prototype.cell_name(cell) if cell is not None else "대기", 18, self.muted)
         board = deployment.board
-        current = next((p for p in board.pieces if p.identifier == f"청{deployment.active_index + 1}"), None)
-        self.draw_board(board=board, current=current, area_action="배치")
+        legal = tuple((x, y) for x in range(4) for y in range(4) if board.piece_at((x, y)) is None
+                      and deployment.current_team is Team.BLUE)
+        self.draw_board(board=board, legal=legal, area_action="배치")
         character = deployment.selected[deployment.active_index]
         self.panel((78, 147, 820, 272), self.blue)
         self.panel((864, 150, 1320, 272), self.red)
         self.portrait(character, 169, 203, 118, 108)
         self.label(258, 241, f"청{deployment.active_index + 1} {character.name}", 22, self.blue)
         self.label(258, 204, f"{character.job.value}  /  {self.movement_labels[character.job]}", 18)
-        self.label(258, 170, f"배치 완료  {len(deployment.players)} / 4", 18, self.accent)
+        self.label(258, 170, f"청팀 {len(deployment.players)} / 4     홍팀 {len(deployment.enemies)} / 4", 18, self.accent)
         self.draw_action_button(self.deployment_confirm_button, "전투 시작  /  Enter", self.blue, 22, deployment.ready)
         self.draw_action_button(self.back_button, "캐릭터 선택으로", self.muted, 20)
-        self.label(896, 225, "상대 고정 편성", 18, self.red)
-        self.label(896, 187, "슬레이어 · 워리어 · 아처 · 암살자", 18, self.muted)
-        self.label(94, 52, "클릭  기물 선택·배치     Enter  4기 배치 후 전투 시작     Esc  캐릭터 선택으로", 16, self.muted)
+        turn = "배치 완료" if deployment.ready else (f"{deployment.current_team.value} 배치 차례" if deployment.current_team else "주사위 공개 중")
+        self.label(896, 225, turn, 22, self.accent)
+        self.label(896, 187, "근거리 2 · 원거리 1 · 조커 1", 18, self.muted)
+        self.panel((1746, 286, 1906, 902))
+        self.centered_label(1826, 877, "배치 순서", 18, self.accent)
+        for order, (team, index, character) in enumerate(deployment.order):
+            y = 824 - order * 69
+            done = order < deployment.count
+            active = order == deployment.count and deployment.current_team is not None
+            color = self.team_color(team)
+            self.panel((1758, y - 28, 1894, y + 29), self.accent if active else color, selected=active)
+            self.portrait(character, 1785, y, 46, 50, grayscale=done)
+            self.label(1813, y + 10, f"{'청' if team is Team.BLUE else '홍'}{index + 1}", 16, color)
+            self.label(1813, y - 12, "완료" if done else character.name, 14, self.muted)
+        self.label(94, 52, "청팀 차례  빈 칸 클릭     Enter  양측 배치 후 전투 시작     Esc  캐릭터 선택으로", 16, self.muted)

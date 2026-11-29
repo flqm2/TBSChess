@@ -69,7 +69,7 @@ class DiceView:
         for dx, dy in self.pips[value - 1]:
             pico2d.draw_circle(x + dx * step, y + dy * step, radius, 34, 39, 50, filled=True)
 
-    def draw_announcement(self, view) -> None:
+    def draw_announcement(self, view, *, title="선후공 결정", first_label="선공") -> None:
         elapsed = monotonic() - self.started - self.delay
         if elapsed < 0 or self.roll is None:
             return
@@ -83,7 +83,7 @@ class DiceView:
         bounds = (x - 316, y - 154, x + 316, y + 171)
         view.dim()
         view.panel(bounds, view.accent)
-        view.centered_label(x, y + 127, "선후공 결정", 32)
+        view.centered_label(x, y + 127, title, 32)
         for offset, team, value in ((-123, Team.BLUE, blue), (123, Team.RED, red)):
             view.centered_label(x + offset, y + 65, team.value, 22, view.team_color(team))
             if rolling:
@@ -96,4 +96,4 @@ class DiceView:
             view.centered_label(x, y - 106, "동점 · 다시 굴립니다", 22, view.muted)
         else:
             first = self.roll.first_team
-            view.centered_label(x, y - 106, f"{first.value} 선공", 26, view.team_color(first))
+            view.centered_label(x, y - 106, f"{first.value} {first_label}", 26, view.team_color(first))

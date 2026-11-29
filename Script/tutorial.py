@@ -2,7 +2,7 @@
 
 from board import Board
 from deployment import Deployment
-from piece import Team
+from piece import Job, Team
 from prototype import Hit, Prototype, SkillCast
 from skills import SKILLS
 from turn_manager import TurnManager
@@ -30,6 +30,7 @@ class Tutorial:
     def explain_ui(self, selected):
         deployment = Deployment(selected)
         deployment.positions[:] = [(0, 0), (1, 2), (2, 0), (3, 2)]
+        deployment.enemy_positions[:] = [(5, 0), (5, 2), (7, 1), (6, 3)]
         self.preview = Prototype((*deployment.players, *deployment.enemies))
         self.preview.opening_initiative = None
         self.focus(self.preview, next(p for p in self.preview.board.pieces if p.team is Team.BLUE))
@@ -163,11 +164,13 @@ class Tutorial:
     def _prepare_hero(self):
         battle, actor = self.battle, self.actor
         red = tuple(p for p in battle.board.living_pieces if p.team is Team.RED)
-        victim, survivor = red[-2:]
+        survivor = next(p for p in red if p.job is Job.MELEE)
+        victim = next(p for p in red if p is not survivor)
         self._hero_layout(victim, survivor)
         # 긴 전투를 생략하되 사망·피격·영웅화 판정과 모션은 기존 기능을 사용한다.
         casualties = tuple(p for p in battle.board.living_pieces
-                           if (p.team is Team.BLUE and p is not actor) or p is red[0])
+                           if (p.team is Team.BLUE and p is not actor)
+                           or (p.team is Team.RED and p not in (victim, survivor)))
         hits = []
         for piece in casualties:
             piece.passive_used, piece.shield = True, False
